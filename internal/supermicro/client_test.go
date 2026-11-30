@@ -242,7 +242,6 @@ func TestClientConnectsDecodesAndLogsOutAfterTheSocket(t *testing.T) {
 	}
 }
 
-// "KVM SSL" firmware hands out a ticket for a TLS port: the client connects there, inside TLS.
 // A "KVM SSL" port that accepts the connection but never completes the TLS handshake must
 // fail the attempt within the handshake timeout, so Run can retry, instead of hanging.
 func TestClientTimesOutAStalledTLSHandshake(t *testing.T) {
@@ -283,6 +282,7 @@ func TestClientTimesOutAStalledTLSHandshake(t *testing.T) {
 	}
 }
 
+// "KVM SSL" firmware hands out a ticket for a TLS port: the client connects there, inside TLS.
 func TestClientUsesTLSWhenTheTicketNamesATLSPort(t *testing.T) {
 	web := &fakeBMCWeb{password: "pw", sid: "0123456789abcdef", kvmTLS: true}
 	rfbAddr, _ := fakeTLSRFB(t)
