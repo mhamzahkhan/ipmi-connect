@@ -1,3 +1,9 @@
+## [0.3.1](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.3.0...v0.3.1) (2026-11-30)
+
+### Bug Fixes
+
+* **supermicro:** time out a stalled TLS handshake on the KVM SSL port ([#11](https://github.com/mhamzahkhan/ipmi-connect/issues/11)) ([19a08f6](https://github.com/mhamzahkhan/ipmi-connect/commit/19a08f678937e935955f4de825e979db5fa04f90)), closes [#9](https://github.com/mhamzahkhan/ipmi-connect/issues/9)
+
 ## [0.3.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.2.2...v0.3.0) (2026-11-30)
 
 ### Features
