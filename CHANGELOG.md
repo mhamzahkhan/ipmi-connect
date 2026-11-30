@@ -1,3 +1,9 @@
+## [0.3.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.2.2...v0.3.0) (2026-11-30)
+
+### Features
+
+* **supermicro:** support ASPEED-based boards (AST2100 video, KVM SSL, TLS 1.2 GCM) ([#9](https://github.com/mhamzahkhan/ipmi-connect/issues/9)) ([97d3e06](https://github.com/mhamzahkhan/ipmi-connect/commit/97d3e06f8513565166d3738cafa9838190693c2b))
+
 ## [0.2.2](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.2.1...v0.2.2) (2026-11-30)
 
 ### Bug Fixes
