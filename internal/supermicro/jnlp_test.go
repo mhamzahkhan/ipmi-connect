@@ -63,3 +63,18 @@ func TestParseTicket(t *testing.T) {
 		})
 	}
 }
+
+// A BMC reached on a non-default web port names itself without that port in the JNLP, so the
+// anchor must still find it.
+func TestParseTicketAnchorsOnTheBareHostWhenAWebPortIsGiven(t *testing.T) {
+	body := "<jnlp><application-desc><argument>lang=en</argument><argument>192.0.2.20</argument>" +
+		"<argument>tok</argument><argument>tok</argument><argument>null</argument><argument>5900</argument>" +
+		"</application-desc></jnlp>"
+	tk, err := parseTicket(body, "192.0.2.20:6443")
+	if err != nil {
+		t.Fatalf("parseTicket: %v", err)
+	}
+	if tk.User != "tok" || tk.Port != 5900 || tk.TLS {
+		t.Errorf("got %+v, want user tok on port 5900", tk)
+	}
+}

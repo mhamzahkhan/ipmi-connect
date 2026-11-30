@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/atenvm"
+	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 	"github.com/mhamzahkhan/ipmi-connect/internal/vmedia"
 )
 
@@ -25,7 +26,7 @@ func (c *Client) openVMedia(_ context.Context) (vmedia.Session, error) {
 		if ticket.User == "" || ticket.Password == "" {
 			return nil, atenvm.Credentials{}, errors.New("BMC did not issue a virtual media login token")
 		}
-		addr := net.JoinHostPort(c.host, strconv.Itoa(defaultVMediaPort))
+		addr := net.JoinHostPort(bmc.HostName(c.host), strconv.Itoa(defaultVMediaPort))
 		conn, err := c.dial(ctx, addr)
 		if err != nil {
 			return nil, atenvm.Credentials{}, err

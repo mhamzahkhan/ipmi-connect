@@ -211,6 +211,35 @@ func TestClientPowerUsesCGIWithoutASession(t *testing.T) {
 	}
 }
 
+// A web port on the host ("bmc:6443") belongs to the web UI only; the KVM socket is on the
+// bare host at the ticket's port.
+func TestClientDialsTheKVMPortOnTheBareHost(t *testing.T) {
+	rfbAddr, _ := fakeRFB(t)
+	c := NewClient("192.0.2.20:6443", "ADMIN", "pw")
+	c.web = newFakeWeb(t, &fakeBMCWeb{password: "pw", sid: "0123456789abcdef"})
+	dialed := make(chan string, 16)
+	c.dial = func(ctx context.Context, addr string) (net.Conn, error) {
+		select {
+		case dialed <- addr:
+		default:
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", rfbAddr)
+	}
+	if err := c.Login(); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	sink := &recordingSink{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go c.Run(ctx, sink)
+
+	waitFor(t, "a decoded frame", func() bool { n, _, _, _, _ := sink.snapshot(); return n > 0 })
+	if got := <-dialed; got != "192.0.2.20:5900" {
+		t.Errorf("dialed %q, want the KVM port on the bare host 192.0.2.20:5900", got)
+	}
+}
+
 func TestInBandPowerCodes(t *testing.T) {
 	want := map[bmc.PowerAction]byte{bmc.PowerOff: 0, bmc.PowerOn: 1, bmc.PowerReset: 2, bmc.PowerSoftOff: 3}
 	for action, code := range want {

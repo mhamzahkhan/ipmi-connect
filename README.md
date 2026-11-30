@@ -49,6 +49,7 @@ go install github.com/mhamzahkhan/ipmi-connect/cmd/ipmi-connect@latest
 export IPMI_CONNECT_PASSWORD='your BMC password'
 ipmi-connect 192.0.2.10                     # logs in as root and opens the console in your browser
 ipmi-connect 192.0.2.20 -u admin --no-browser   # just print the console link
+ipmi-connect 192.0.2.30:6443 -u admin           # web UI on a non-default port; KVM ports are unchanged
 ```
 
 Or build from a clone with `make build`, which writes `bin/ipmi-connect`.

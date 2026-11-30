@@ -45,7 +45,7 @@ func detectVendor(host string) bmc.TargetType {
 }
 
 func portOpen(host string, port int) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, fmt.Sprint(port)), probeDialTimeout)
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(bmc.HostName(host), fmt.Sprint(port)), probeDialTimeout)
 	if err != nil {
 		return false
 	}

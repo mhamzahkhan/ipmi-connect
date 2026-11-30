@@ -17,3 +17,12 @@ func BaseURL(host string) string {
 	}
 	return (&url.URL{Scheme: "https", Host: h}).String()
 }
+
+// HostName returns host without the web port, for dialing the BMC's other ports (KVM, virtual
+// media, vendor probes). IPv6 literals come back unbracketed, as net.JoinHostPort expects.
+func HostName(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		return name
+	}
+	return strings.Trim(host, "[]")
+}
