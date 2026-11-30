@@ -39,6 +39,14 @@ It has been tested on the two boards I own. Other BMCs running the same firmware
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
+A contributor has also tried these Supermicro boards. Login, live video and the keyboard worked on all of them; the ASPEED board is described in [docs/supermicro-aspeed.md](docs/supermicro-aspeed.md).
+
+| Board | BMC | ATEN firmware | Notes |
+| :--- | :--- | :--- | :--- |
+| A1SRi-2558F | ASPEED AST2400 | 2.23, `iKVM__V1.69.25` viewer | TLS 1.2 web UI, "KVM SSL" on, AST2100 video encoding; power status verified |
+| X9SRi-3F / X9SRE-3F | Nuvoton WPCM450 | 3.20 (2014-11-17) | Web UI on a non-default port |
+| H8SGL-F | Nuvoton WPCM450 | 3.20 | AMD Opteron board |
+
 ## How to run
 
 You need Go 1.27.2 or newer.
@@ -75,7 +83,7 @@ Be aware that it can power-cycle and reset servers, and that virtual media can w
 These BMCs predate modern TLS, so use ipmi-connect on a trusted management network.
 
 - BMC certificates are not verified. The BMCs use self-signed certificates and TLS 1.0, so the client accepts any certificate. Someone who can intercept traffic between you and the BMC could see the web login, which carries your password.
-- Supermicro KVM and virtual media are not encrypted. The screen and keystrokes travel in plain RFB (the firmware's "KVM SSL" mode is not supported), and virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
+- Supermicro KVM and virtual media are not encrypted on most firmware. The screen and keystrokes travel in plain RFB unless the firmware's "KVM SSL" option is on, in which case the KVM session runs inside TLS (certificate not verified); virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
 - The local console listens on 127.0.0.1 only. API and WebSocket requests need a per-run token, obtained through the one-time code in the launch link, and cross-site requests are refused.
 
 ## How it was built
