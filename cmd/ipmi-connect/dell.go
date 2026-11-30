@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/aspeed"
@@ -50,12 +51,13 @@ func runDell(ctx context.Context, server *web.Server, host, user, password strin
 		fatalAfterLogin(client, "[Dell] Could not get KVM session tokens: %v", err)
 	}
 
-	log.Printf("[Dell] Connecting Control Channel on %s:%d...", host, client.VPort)
+	kvmAddr := net.JoinHostPort(bmc.HostName(host), strconv.Itoa(client.VPort)) // without any web port
+	log.Printf("[Dell] Connecting Control Channel on %s...", kvmAddr)
 	if err := client.ConnectControl(); err != nil {
 		fatalAfterLogin(client, "[Dell] Control channel connection failed: %v", err)
 	}
 
-	log.Printf("[Dell] Connecting Video Channel on %s:%d...", host, client.VPort)
+	log.Printf("[Dell] Connecting Video Channel on %s...", kvmAddr)
 	if err := client.ConnectVideo(); err != nil {
 		fatalAfterLogin(client, "[Dell] Video channel connection failed: %v", err)
 	}
