@@ -1,3 +1,10 @@
+## [0.2.2](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.2.1...v0.2.2) (2026-11-30)
+
+### Bug Fixes
+
+* **dell:** log the KVM address without the web port ([#10](https://github.com/mhamzahkhan/ipmi-connect/issues/10)) ([8fb6286](https://github.com/mhamzahkhan/ipmi-connect/commit/8fb628634bb17803bc338a921d591ba1e0eff804)), closes [#8](https://github.com/mhamzahkhan/ipmi-connect/issues/8)
+* dial KVM and virtual media on the bare host when a web port is given ([#8](https://github.com/mhamzahkhan/ipmi-connect/issues/8)) ([409ef0e](https://github.com/mhamzahkhan/ipmi-connect/commit/409ef0eac267e28596f07d202f39832999ab1c44))
+
 ## [0.2.1](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.2.0...v0.2.1) (2026-11-27)
 
 ### Bug Fixes
