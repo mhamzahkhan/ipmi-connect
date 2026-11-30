@@ -26,7 +26,7 @@ Please keep the module path `github.com/mhamzahkhan/ipmi-connect` in your PR, ev
 
 ### Commit messages
 
-Releases are automated with semantic-release, so commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+Releases are cut by semantic-release when the maintainer runs the Release workflow, and it works out the version from commit messages, so they follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```text
 feat(supermicro): support X9 firmware 3.x
@@ -34,7 +34,7 @@ fix(dell): drop video frames of implausible geometry
 docs: add notes on the ASMB8 login flow
 ```
 
-Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`. A `feat` makes a minor release and a `fix` a patch release.
+Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`. In the next release, a `feat` bumps the minor version and a `fix` the patch version.
 
 ## Testing
 

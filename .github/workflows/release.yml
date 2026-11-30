@@ -1,15 +1,12 @@
 name: Release
 
+# Releases run only when the maintainer asks: Actions > Release > Run workflow on main, or
+# `gh workflow run Release`. semantic-release bundles every feat/fix since the last tag.
 on:
-  workflow_run:
-    workflows: ["CI"]
-    branches:
-      - main
-    types:
-      - completed
   workflow_dispatch:
 
 permissions:
+  actions: read # the CI gate below reads this commit's CI runs
   contents: write
   issues: write
   pull-requests: write
@@ -22,8 +19,21 @@ jobs:
   release:
     name: Semantic Release
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success') }}
     steps:
+      - name: Require green CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$GITHUB_SHA" \
+            --limit 1 --json conclusion --jq '.[0].conclusion // empty')
+          if [ "$conclusion" = success ]; then exit 0; fi
+          # A release commit skips CI, and nothing new has merged after it: semantic-release
+          # will find nothing to release.
+          if [ -z "$conclusion" ] && gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
+              --jq .commit.message | head -1 | grep -q '^chore(release):'; then exit 0; fi
+          echo "::error::CI has not passed on $GITHUB_SHA (CI result: ${conclusion:-not run}). Wait for it to go green, then run the release again."
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
