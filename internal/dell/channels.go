@@ -44,7 +44,7 @@ func apcpGreeting(mode, major, minor byte, nonce []byte) []byte {
 
 // connectAPCPVersion is connectAPCP with explicit version bytes; the virtual media client sends 0.0.
 func (c *Client) connectAPCPVersion(port int, mode, major, minor byte) (net.Conn, error) {
-	addr := net.JoinHostPort(c.Host, strconv.Itoa(port))
+	addr := net.JoinHostPort(bmc.HostName(c.Host), strconv.Itoa(port))
 	rawConn, err := net.DialTimeout("tcp", addr, dialTimeout)
 	if err != nil {
 		return nil, bmc.FormatError("Dell connectAPCP dial", err)

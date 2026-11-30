@@ -20,3 +20,22 @@ func TestBaseURL(t *testing.T) {
 		}
 	}
 }
+
+func TestHostName(t *testing.T) {
+	tests := []struct {
+		host, want string
+	}{
+		{"192.0.2.10", "192.0.2.10"},
+		{"192.0.2.10:6443", "192.0.2.10"},
+		{"bmc.example", "bmc.example"},
+		{"bmc.example:6443", "bmc.example"},
+		{"2001:db8::10", "2001:db8::10"},
+		{"[2001:db8::10]", "2001:db8::10"},
+		{"[2001:db8::10]:6443", "2001:db8::10"},
+	}
+	for _, tt := range tests {
+		if got := HostName(tt.host); got != tt.want {
+			t.Errorf("HostName(%q) = %q, want %q", tt.host, got, tt.want)
+		}
+	}
+}

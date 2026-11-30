@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 )
 
 // Ticket is the one-time KVM login the BMC hands out in its iKVM JNLP. Tokens are single use and
@@ -23,9 +25,9 @@ const maxTicketToken = 256
 
 var argumentRE = regexp.MustCompile(`<argument>([^<]*)</argument>`)
 
-// parseTicket reads the JNLP arguments. They are anchored on the argument equal to the host
-// (some firmware puts extra arguments first): host, user, password, (unused), port, ..., and
-// on TLS firmware a "1" flag followed by the TLS port.
+// parseTicket reads the JNLP arguments. They are anchored on the argument equal to the host,
+// with or without the web port (some firmware puts extra arguments first): host, user, password,
+// (unused), port, ..., and on TLS firmware a "1" flag followed by the TLS port.
 func parseTicket(body, host string) (Ticket, error) {
 	if !strings.Contains(body, "<jnlp") {
 		return Ticket{}, errors.New("BMC did not return a JNLP (session expired?)")
@@ -35,8 +37,9 @@ func parseTicket(body, host string) (Ticket, error) {
 		args = append(args, html.UnescapeString(strings.TrimSpace(m[1])))
 	}
 	i := 0
+	name := bmc.HostName(host)
 	for k, a := range args {
-		if a == host {
+		if a == host || a == name {
 			i = k
 			break
 		}

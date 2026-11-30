@@ -157,7 +157,7 @@ func (c *Client) serveOnce(ctx context.Context, sink Sink, reclaim bool) (hadCon
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	conn, err := c.dial(ctx, net.JoinHostPort(c.host, strconv.Itoa(ticket.Port)))
+	conn, err := c.dial(ctx, net.JoinHostPort(bmc.HostName(c.host), strconv.Itoa(ticket.Port)))
 	if err != nil {
 		return false, fmt.Errorf("KVM port %d: %w", ticket.Port, err)
 	}
