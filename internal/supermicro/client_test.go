@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -238,6 +239,46 @@ func TestClientConnectsDecodesAndLogsOutAfterTheSocket(t *testing.T) {
 	defer web.mu.Unlock()
 	if web.logouts != 1 {
 		t.Errorf("web logouts = %d, want 1 (after the KVM socket closed)", web.logouts)
+	}
+}
+
+// A "KVM SSL" port that accepts the connection but never completes the TLS handshake must
+// fail the attempt within the handshake timeout, so Run can retry, instead of hanging.
+func TestClientTimesOutAStalledTLSHandshake(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() }) // accept, then say nothing
+		}
+	}()
+	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c.web = newFakeWeb(t, &fakeBMCWeb{password: "pw", sid: "0123456789abcdef", kvmTLS: true})
+	c.dial = func(ctx context.Context, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", ln.Addr().String())
+	}
+	c.handshakeWait = 100 * time.Millisecond
+	if err := c.Login(); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { _, err := c.serveOnce(context.Background(), &recordingSink{}, false); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "TLS handshake") {
+			t.Errorf("err = %v, want a TLS handshake error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serveOnce hung on a stalled TLS handshake")
 	}
 }
 
