@@ -51,8 +51,8 @@ type Client struct {
 	web  *WebSession
 	dial func(ctx context.Context, addr string) (net.Conn, error)
 
-	// Retry timing; fields so tests can shorten them.
-	retryMin, reclaimDelay, reclaimWindow time.Duration
+	// Retry and handshake timing; fields so tests can shorten them.
+	retryMin, reclaimDelay, reclaimWindow, handshakeWait time.Duration
 
 	mu      sync.Mutex
 	session *Session
@@ -70,6 +70,7 @@ func NewClient(host, user, password string) *Client {
 		web:      NewWebSession(host, user, password),
 		stopped:  make(chan struct{}),
 		retryMin: reconnectMin, reclaimDelay: reclaimDelay, reclaimWindow: reclaimWindow,
+		handshakeWait: handshakeTimeout,
 		dial: func(ctx context.Context, addr string) (net.Conn, error) {
 			d := net.Dialer{Timeout: dialTimeout}
 			return d.DialContext(ctx, "tcp", addr)
@@ -158,6 +159,9 @@ func (c *Client) serveOnce(ctx context.Context, sink Sink, reclaim bool) (hadCon
 	if err != nil {
 		return false, fmt.Errorf("KVM port %d: %w", ticket.Port, err)
 	}
+	// One deadline covers the TLS handshake (if any) and the RFB handshake: a BMC that accepts
+	// the connection and then stalls must fail this attempt so Run can retry.
+	_ = conn.SetDeadline(time.Now().Add(c.handshakeWait))
 	if ticket.TLS {
 		// "KVM SSL" firmware: the ticket names a TLS port (3520 by default) that carries the
 		// same RFB dialogue inside TLS. The plain port stays open on such firmware too.
@@ -168,7 +172,6 @@ func (c *Client) serveOnce(ctx context.Context, sink Sink, reclaim bool) (hadCon
 		}
 		conn = tconn
 	}
-	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	r := bufio.NewReader(conn)
 	info, err := handshake(r, conn, ticket)
 	if err != nil {
