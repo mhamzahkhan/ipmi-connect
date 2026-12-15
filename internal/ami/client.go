@@ -11,6 +11,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
@@ -48,6 +49,7 @@ type Client struct {
 	sequence  uint32
 	width     int
 	height    int
+	power     atomic.Uint32 // zero if unknown, otherwise the IVTP status plus one
 }
 
 var _ bmc.Console = (*Client)(nil)
@@ -171,6 +173,7 @@ func (c *Client) keepAlive() {
 	stop := context.AfterFunc(c.ctx, func() { _ = bmc.CloseChannel(c.net) })
 	defer func() {
 		stop()
+		c.cancel()
 		_ = bmc.CloseChannel(c.net)
 	}()
 	ticker := time.NewTicker(keepAliveAt)
@@ -191,9 +194,15 @@ func (c *Client) keepAlive() {
 func (c *Client) ReadFrame() ([]byte, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	frame, err := readFrame(c.reader)
-	if c.ctx.Err() != nil {
-		return nil, c.ctx.Err()
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	frame, err := readFrame(c.reader, c.recordPowerStatus)
+	if ctxErr := c.ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	if err != nil {
+		c.cancel()
 	}
 	return frame, err
 }
@@ -201,14 +210,15 @@ func (c *Client) ReadFrame() ([]byte, error) {
 func (c *Client) send(op uint16, body []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	return c.write(op, body)
+	return c.write(op, 0, body)
 }
 
 // write sends one packet with writeMu held.
-func (c *Client) write(op uint16, body []byte) error {
+func (c *Client) write(op, status uint16, body []byte) error {
 	frame := make([]byte, 8, 8+len(body))
 	binary.LittleEndian.PutUint16(frame, op)
 	binary.LittleEndian.PutUint32(frame[2:], uint32(len(body)))
+	binary.LittleEndian.PutUint16(frame[6:], status)
 	frame = append(frame, body...)
 	if err := c.net.SetWriteDeadline(time.Now().Add(ioTimeout)); err != nil {
 		return err
@@ -221,10 +231,6 @@ func (c *Client) write(op uint16, body []byte) error {
 }
 
 func (c *Client) RequestFrameRefresh() error { return c.send(opRefresh, nil) }
-
-func (c *Client) PowerControl(bmc.PowerAction) error {
-	return errors.New("chassis power control is not supported on AMI")
-}
 
 // MediaToken is the session token used by IUSB. It is valid until Close.
 func (c *Client) MediaToken() string { return c.web.token }

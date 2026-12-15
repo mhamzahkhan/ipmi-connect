@@ -296,8 +296,12 @@ func exerciseKVM(conn net.Conn) error {
 func FuzzIVTP(f *testing.F) {
 	f.Add(fakeIVTP(25, []byte("\x00\x80frame")))
 	f.Add([]byte{25, 0, 255, 255, 255, 255, 0, 0})
+	f.Add(append(powerPacket(34, 1, nil), fakeIVTP(25, []byte("\x00\x80frame"))...))
+	f.Add(powerPacket(34, 0, []byte{1}))
+	f.Add(powerPacket(36, 0xffff, []byte{0, 1}))
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		frame, err := readFrame(bytes.NewReader(raw))
+		var c Client
+		frame, err := readFrame(bytes.NewReader(raw), c.recordPowerStatus)
 		if err == nil && (len(frame) == 0 || len(frame) > maxFrameBytes) {
 			t.Fatalf("invalid frame size %d", len(frame))
 		}

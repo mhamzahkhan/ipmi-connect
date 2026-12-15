@@ -77,5 +77,5 @@ func (c *Client) hid(device, protocol, iface byte, report []byte) error {
 	body[11] = -sum
 	body[32] = byte(len(report))
 	copy(body[33:], report)
-	return c.write(opHID, body[:33+len(report)])
+	return c.write(opHID, 0, body[:33+len(report)])
 }

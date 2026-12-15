@@ -42,6 +42,26 @@ size at 69. The ASPEED decoder holds the image across frame updates. IVTP HID
 messages (1) wrap USB keyboard reports or absolute mouse reports in IUSB. The
 pointer is scaled to 0–32767 using the current frame dimensions.
 
+## Chassis power
+
+The standard browser controls send one IVTP opcode 35 packet on the active
+KVM connection, with an empty payload and the action in the header's status
+field: 0 off, 1 on, 2 cycle, 3 hard reset, or 5 soft power (the browser's
+graceful shutdown action). The reference notes describe 5 as “soft reset”;
+its exact effect is firmware-dependent and has not been verified. A successful
+write means the command was dispatched. There is no retry or fallback.
+
+The client uses unsolicited opcode 34 reports received after session
+validation. It assumes an empty payload with header status 0 for `OFF` or 1
+for `ON`. This layout and interpretation have not been verified on hardware.
+Within IVTP framing limits, a report with a payload or any other status
+yields `UNKNOWN`. The browser also shows `UNKNOWN` before a usable report and
+after disconnect. Without a fresh report, the indicator may stay at `UNKNOWN`
+or retain the last reported state; the client does not send a status query.
+Opcode 36 replies are consumed without interpreting their unverified result
+codes. Neither commands nor replies change the indicated state. The local web
+server reads the cached state once per second, including when video is idle.
+
 ## Virtual media
 
 The existing image manager uses one IUSB connection per mapped drive. Each
@@ -68,5 +88,6 @@ Its reference configuration advertises TLS for IVTP and plaintext for IUSB.
 This integration was exercised against in-process HTTPS, IVTP and IUSB peers
 and synthetic ASPEED video. It has not been exercised on live hardware, and
 other MegaRAC firmware may use different protocols or ports.
-Chassis power support is pending; media USB reset and separately encrypted
-AMI video payloads are unsupported.
+Chassis power dispatch and state handling were tested against fake IVTP
+peers only. Media USB reset and separately encrypted AMI video payloads are
+unsupported.

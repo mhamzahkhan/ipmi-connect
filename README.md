@@ -39,7 +39,7 @@ It has been tested on the three boards I own. Other BMCs running the same firmwa
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
-**AMI MegaRAC (IVTP/IUSB).** This backend implements KVM (video, keyboard, mouse and macros) and virtual media (read-only ISO, read-only or writable floppy/removable IMG) for firmware that speaks the protocols described in the [AMI MegaRAC compatibility notes](docs/ami-megarac.md). Tests used local BMC fakes; hardware compatibility is unverified. Chassis power and virtual media USB reset are not implemented for this backend.
+**AMI MegaRAC (IVTP/IUSB).** This backend implements KVM (video, keyboard, mouse and macros), virtual media (read-only ISO, read-only or writable floppy/removable IMG) and in-band chassis power commands for compatible firmware. The browser reports when a power command was sent; the firmware may leave the power indicator at `UNKNOWN`. The [AMI MegaRAC compatibility notes](docs/ami-megarac.md) describe the protocol assumptions. Tests used local BMC fakes; hardware compatibility is unverified. Virtual media USB reset is unsupported.
 
 A contributor has also tried these Supermicro boards. Login, live video and the keyboard worked on all of them; the ASPEED board is described in [docs/supermicro-aspeed.md](docs/supermicro-aspeed.md).
 

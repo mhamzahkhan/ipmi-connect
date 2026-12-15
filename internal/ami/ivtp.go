@@ -16,6 +16,9 @@ const (
 	opValidated          = 19
 	opAccepted           = 23
 	opFragment           = 25
+	opPowerStatus        = 34
+	opPowerControl       = 35
+	opPowerReply         = 36
 	opKeepAlive          = 57
 	opConnectionComplete = 58
 
@@ -45,7 +48,7 @@ func discard(r io.Reader, n int) error {
 	return err
 }
 
-func readFrame(r io.Reader) ([]byte, error) {
+func readFrame(r io.Reader, recordPowerStatus func(status uint16, size int)) ([]byte, error) {
 	var frame []byte
 	var next int
 	active := false
@@ -93,6 +96,14 @@ func readFrame(r io.Reader) ([]byte, error) {
 				return frame, nil
 			}
 			next++
+		case opPowerStatus, opPowerReply:
+			if err := discard(r, size); err != nil {
+				return nil, err
+			}
+			// A control reply is not a state report, and its result codes are unverified.
+			if op == opPowerStatus {
+				recordPowerStatus(status, size)
+			}
 		default:
 			if err := discard(r, size); err != nil {
 				return nil, err
