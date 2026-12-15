@@ -1,5 +1,5 @@
 // Command ipmi-connect is a browser-based replacement for the Java Web Start
-// KVM consoles shipped with legacy Dell (Avocent) and Supermicro (ATEN) BMCs.
+// KVM consoles on legacy Dell (Avocent), Supermicro (ATEN) and AMI MegaRAC (IVTP/IUSB) BMCs.
 package main
 
 import (
@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
-	"strings"
 	"syscall"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
@@ -54,12 +53,13 @@ func main() {
 		stop()
 	}()
 
-	// Settle trust in the BMC's certificate before asking for, or sending, any credential.
+	// Settle HTTPS trust before asking for credentials, unless AMI was opted into HTTP.
 	policy, err := newTrustPolicy(openTrustStore(), opts.Host, opts)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	if err := checkTrust(ctx, policy, opts.Host, askOnTerminal(ctx)); err != nil {
+	targetType, err := selectTrustedVendor(ctx, opts, policy, askOnTerminal(ctx), portOpen)
+	if err != nil {
 		if ctx.Err() != nil {
 			return // interrupted at the question; nothing to clean up yet
 		}
@@ -72,13 +72,6 @@ func main() {
 		log.Fatalf("Error reading password: %v", err)
 	}
 
-	targetType := bmc.TargetType(strings.ToLower(opts.Type))
-	if targetType == bmc.TargetAuto {
-		log.Printf("[Probe] Detecting BMC vendor for %s...", opts.Host)
-		targetType = detectVendor(opts.Host, tlsPolicy)
-		log.Printf("[Probe] Target identified as: %s", strings.ToUpper(string(targetType)))
-	}
-
 	server := web.NewServer(opts.WebPort, bmc.SessionState{
 		Host:         opts.Host,
 		TargetType:   targetType,
@@ -88,9 +81,11 @@ func main() {
 		ScreenHeight: 768,
 	})
 
-	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
-
-	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
+	webPort := "443"
+	if targetType == bmc.TargetAMI && opts.AllowInsecureChannels {
+		webPort = "80"
+	}
+	go reportPing(ctx, webAddress(opts.Host, webPort), server.SetPing)
 
 	var logout func()
 	switch targetType {
@@ -98,6 +93,14 @@ func main() {
 		logout = runDell(ctx, server, opts.Host, user, password, tlsPolicy, opts.AllowInsecureChannels)
 	case bmc.TargetSupermicro:
 		logout = runSupermicro(ctx, server, opts.Host, user, password, tlsPolicy)
+	case bmc.TargetAMI:
+		logout, err = runAMI(ctx, server, opts, user, password, tlsPolicy)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Fatalf("[AMI] %v", err)
+		}
 	default:
 		log.Fatalf("Unknown or unsupported target type: %s", targetType)
 	}

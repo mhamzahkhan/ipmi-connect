@@ -11,10 +11,18 @@ import (
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	s.StateMu.RLock()
-	defer s.StateMu.RUnlock()
+	state := s.State
+	s.StateMu.RUnlock()
+	if s.CachedPowerState != nil {
+		power, err := s.CachedPowerState.PowerState()
+		if err != nil {
+			power = bmc.PowerStateUnknown
+		}
+		state.PowerState = power
+	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(s.State)
+	_ = json.NewEncoder(w).Encode(state)
 }
 
 func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +70,9 @@ const (
 // the UI reflects it within a second or two instead of at the next slow poll. Repeated actions
 // extend the one running follower rather than starting more; it reports whether it started one.
 func (s *Server) startFollowPower() bool {
+	if s.CachedPowerState != nil {
+		return false
+	}
 	reader, ok := s.Console.(bmc.PowerReader)
 	if !ok {
 		return false

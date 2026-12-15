@@ -21,6 +21,21 @@ func TestBaseURL(t *testing.T) {
 	}
 }
 
+func TestHTTPBaseURL(t *testing.T) {
+	for host, want := range map[string]string{
+		"192.0.2.10":          "http://192.0.2.10",
+		"192.0.2.10:8080":     "http://192.0.2.10:8080",
+		"2001:db8::10":        "http://[2001:db8::10]",
+		"[2001:db8::10]":      "http://[2001:db8::10]",
+		"fe80::1%en0":         "http://[fe80::1%25en0]",
+		"[2001:db8::10]:8080": "http://[2001:db8::10]:8080",
+	} {
+		if got := HTTPBaseURL(host); got != want {
+			t.Errorf("HTTPBaseURL(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
 func TestHostName(t *testing.T) {
 	tests := []struct {
 		host, want string
