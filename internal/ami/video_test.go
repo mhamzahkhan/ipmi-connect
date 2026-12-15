@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"testing"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/aspeed"
 )
 
 func syntheticFrame(w, h uint16, mode byte, words [3]uint32) []byte {
@@ -88,6 +90,50 @@ func FuzzVideoHeader(f *testing.F) {
 		h, stream, err := videoHeader(raw)
 		if err == nil && (h.Width < 1 || h.Width > 1920 || h.Height < 1 || h.Height > 1200 || len(stream) < 8) {
 			t.Fatalf("accepted invalid geometry or payload: %+v, %d bytes", h, len(stream))
+		}
+	})
+}
+
+func TestSignedQuantizersMatchReference(t *testing.T) {
+	const want = "7d95cd57689ca9ecbffe173db5c19476442a7f1a4ca8d2b067645d2bd70dd842"
+	var tables []byte
+	for _, plane := range []int{0, 1} {
+		for sel := range byte(8) {
+			var captured [][64]int32
+			cfg := videoConfig()
+			cfg.Quantizer = func(table [64]int32, selector byte, chroma bool) [64]int32 {
+				result := signedQuantizer(table, selector, chroma)
+				captured = append(captured, result)
+				return result
+			}
+			d := aspeed.NewDecoderWithConfig(cfg)
+			h := aspeed.Header{Width: 8, Height: 8, LumaSelector: sel, ChromaSelector: sel, AdvanceSelector: sel}
+			if err := d.Decode(h, []byte{0, 0, 0, 0x90, 0, 0, 0, 0}); err != nil {
+				t.Fatal(err)
+			}
+			if captured[plane] != captured[plane+2] {
+				t.Fatalf("selector %d plane %d differs between passes", sel, plane)
+			}
+			for _, q := range captured[plane] {
+				tables = binary.LittleEndian.AppendUint32(tables, uint32(q))
+			}
+		}
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(tables)); got != want {
+		t.Fatalf("quantizers = %s, want %s", got, want)
+	}
+}
+
+func FuzzVideoDecode(f *testing.F) {
+	f.Add(vqFrame(13, 9, 1))
+	f.Add(syntheticFrame(8, 8, 0, [3]uint32{0x028ffe7f, 0x81200000, 0}))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var d VideoDecoder
+		for range 2 {
+			w, h, rgba, err := d.Decode(raw)
+			if err == nil && len(rgba) != w*h*4 {
+				t.Fatalf("%dx%d: %d bytes", w, h, len(rgba))
+			}
 		}
 	})
 }

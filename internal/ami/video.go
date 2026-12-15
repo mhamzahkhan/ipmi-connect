@@ -22,7 +22,7 @@ func (d *VideoDecoder) Decode(frame []byte) (width, height int, rgba []byte, err
 		return 0, 0, nil, err
 	}
 	if d.decoder == nil {
-		d.decoder = aspeed.NewDecoder()
+		d.decoder = aspeed.NewDecoderWithConfig(videoConfig())
 	}
 	if err := d.decoder.Decode(h, stream); err != nil {
 		return 0, 0, nil, err
@@ -42,7 +42,6 @@ func videoHeader(frame []byte) (aspeed.Header, []byte, error) {
 		AdvanceSelector: frame[47],
 		ChromaUsesLuma:  frame[45] == 1,
 		Mode420:         frame[55],
-		AMI:             true,
 	}
 	if h.Width < 1 || h.Height < 1 || h.Width > aspeed.MaxWidth || h.Height > aspeed.MaxHeight {
 		return aspeed.Header{}, nil, fmt.Errorf("invalid AMI video dimensions %dx%d", h.Width, h.Height)

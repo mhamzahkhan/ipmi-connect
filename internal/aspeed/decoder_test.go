@@ -66,32 +66,6 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestAMIQuantizersMatchReference(t *testing.T) {
-	// All signed/scaled entries from the working Go reference, serialized
-	// as little-endian 32-bit words in selector order (luma, then chroma).
-	const want = "7d95cd57689ca9ecbffe173db5c19476442a7f1a4ca8d2b067645d2bd70dd842"
-	d := NewDecoder()
-	data := []byte{0, 0, 0, 0x90, 0, 0, 0, 0} // end of frame; just load the tables
-	var tables []byte
-	for _, plane := range []int{0, 1} {
-		for sel := range byte(8) {
-			header := Header{Width: 8, Height: 8, AMI: true, LumaSelector: sel, ChromaSelector: sel, AdvanceSelector: sel}
-			if err := d.Decode(header, data); err != nil {
-				t.Fatal(err)
-			}
-			if d.qt[plane] != d.qt[plane+2] {
-				t.Fatalf("selector %d plane %d differs between primary and advance tables", sel, plane)
-			}
-			for _, q := range d.qt[plane] {
-				tables = binary.LittleEndian.AppendUint32(tables, uint32(q))
-			}
-		}
-	}
-	if got := digest(tables); got != want {
-		t.Fatalf("AMI quantizers = %s, want %s", got, want)
-	}
-}
-
 // A live C6220 stream (1024x768 console test pattern: colour bars, coloured text, an animated
 // bar) must decode to exactly what Aspeed's JS decoder produced for every frame, both in
 // reference mode and with the default (production) deviations, which only engage on truncated
