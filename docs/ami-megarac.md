@@ -22,6 +22,13 @@ fixed ports above. A TLS failure never triggers a plaintext retry.
 
 ## Web session and console
 
+On the reference firmware, the web server loads the certificate configured
+in the BMC web UI. The dedicated KVM port is served by a separate TLS
+proxy whose default configuration points at the factory certificate. Media
+ports using the same proxy can also present that certificate. Check each
+fingerprint independently; replacing the HTTPS certificate need not change
+the other services' certificates.
+
 The client posts form credentials to `/rpc/WEBSES/create.asp`, then fetches
 `/Java/jviewer.jnlp` with the returned `SessionCookie`. The launch request
 allocates a video session; its `-kvmtoken` is used on both IVTP and IUSB.
