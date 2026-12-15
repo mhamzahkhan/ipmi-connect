@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,14 +27,17 @@ func launchDocument(args ...string) ([]byte, error) {
 	}{Args: append([]string{"-kvmtoken", "fake-token", "-webcookie", "fake-launch-cookie"}, args...)})
 }
 
-func testWeb(t *testing.T, reject bool, launchArgs ...string) (*httptest.Server, chan struct{}) {
+func testWeb(t *testing.T, plain, reject bool, launchArgs ...string) (*httptest.Server, chan struct{}) {
 	t.Helper()
 	document, err := launchDocument(launchArgs...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	logout := make(chan struct{}, 1)
-	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.TLS == nil) != plain {
+			t.Errorf("unexpected transport on %s", r.URL.Path)
+		}
 		switch r.URL.Path {
 		case "/rpc/WEBSES/create.asp":
 			if r.Method != "POST" || r.FormValue("WEBVAR_USERNAME") != "test-user" ||
@@ -61,12 +64,17 @@ func testWeb(t *testing.T, reject bool, launchArgs ...string) (*httptest.Server,
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
 	}))
+	if plain {
+		s.Start()
+	} else {
+		s.StartTLS()
+	}
 	t.Cleanup(s.Close)
 	return s, logout
 }
 
 func TestLoginRejected(t *testing.T) {
-	web, _ := testWeb(t, true)
+	web, _ := testWeb(t, false, true)
 	host, _ := url.Parse(web.URL)
 	pool := x509.NewCertPool()
 	pool.AddCert(web.Certificate())
@@ -82,9 +90,9 @@ func TestLoginRejected(t *testing.T) {
 }
 
 func TestWebCertificateRejectedBeforeLogin(t *testing.T) {
-	web, _ := testWeb(t, false)
+	web, _ := testWeb(t, false, false)
 	host, _ := url.Parse(web.URL)
-	_, err := Dial(t.Context(), Options{Host: host.Host, User: "test-user", Password: "test-only", AllowInsecureChannels: true,
+	_, err := Dial(t.Context(), Options{Host: host.Host, User: "test-user", Password: "test-only",
 		TLS: func(string) *tls.Config { return &tls.Config{RootCAs: x509.NewCertPool()} },
 		dial: func(context.Context, string, string) (net.Conn, error) {
 			t.Error("KVM dialed without authenticated HTTPS")
@@ -97,6 +105,11 @@ func TestWebCertificateRejectedBeforeLogin(t *testing.T) {
 }
 
 func TestKVMTransports(t *testing.T) {
+	// Reuse a fake certificate for IVTP even when the web server is HTTP.
+	secured := httptest.NewTLSServer(nil)
+	t.Cleanup(secured.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(secured.Certificate())
 	for _, tt := range []struct {
 		name                              string
 		hints                             []string
@@ -115,10 +128,8 @@ func TestKVMTransports(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			hints := append([]string{"-kvmport", "1", "-cdport", "1"}, tt.hints...)
-			web, logout := testWeb(t, false, hints...)
+			web, logout := testWeb(t, tt.allow, false, hints...)
 			host, _ := url.Parse(web.URL)
-			pool := x509.NewCertPool()
-			pool.AddCert(web.Certificate())
 			server, client := net.Pipe()
 			t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
 			_ = server.SetDeadline(time.Now().Add(5 * time.Second))
@@ -126,12 +137,12 @@ func TestKVMTransports(t *testing.T) {
 			go func() {
 				conn := server
 				if !tt.plainKVM {
-					secured := tls.Server(server, web.TLS.Clone())
-					if err := secured.Handshake(); err != nil {
+					tlsConn := tls.Server(server, secured.TLS.Clone())
+					if err := tlsConn.Handshake(); err != nil {
 						result <- err
 						return
 					}
-					conn = secured
+					conn = tlsConn
 				}
 				result <- exerciseKVM(conn)
 			}()
@@ -154,11 +165,14 @@ func TestKVMTransports(t *testing.T) {
 					}
 					return client, nil
 				}})
-			wantEndpoints := []string{"https", "kvm"}
-			if tt.plainKVM {
-				wantEndpoints = wantEndpoints[:1]
+			var wantEndpoints []string
+			if !tt.allow {
+				wantEndpoints = append(wantEndpoints, "https")
 			}
-			if calls != 1 || !reflect.DeepEqual(endpoints, wantEndpoints) {
+			if !tt.plainKVM {
+				wantEndpoints = append(wantEndpoints, "kvm")
+			}
+			if calls != 1 || !slices.Equal(endpoints, wantEndpoints) {
 				t.Fatalf("dial calls = %d, TLS endpoints = %v", calls, endpoints)
 			}
 			if tt.deny {

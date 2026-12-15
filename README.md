@@ -78,14 +78,17 @@ Prefer the environment variable or the prompt over `-p`, because flags are visib
 ### AMI MegaRAC (IVTP/IUSB)
 
 ```bash
-ipmi-connect 192.0.2.40 --type ami -u admin   # require TLS for KVM and media
-ipmi-connect 192.0.2.40 --type ami -u admin --allow-insecure-channels   # permit advertised plaintext
+ipmi-connect 192.0.2.40 --type ami -u admin   # HTTPS and TLS
+ipmi-connect 192.0.2.40 --type ami -u admin --allow-insecure-channels   # send web credentials over HTTP
 ```
 
-AMI always uses HTTPS for login and defaults to TLS for KVM and virtual media. With `--allow-insecure-channels`, KVM uses its plaintext port only when the launch JNLP says `-kvmsecure 0`; virtual media uses its plaintext ports only when it says `-vmsecure 0`. The services are independent, so a BMC can use TLS for KVM and plaintext for media. Missing or invalid settings keep TLS. Use `--type ami` if AMI KVM offers only plaintext because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
+AMI defaults to HTTPS for login, console launch (JNLP), and logout, and to TLS for KVM and virtual media. `--allow-insecure-channels` explicitly switches the AMI web session to HTTP on port 80 and skips the HTTPS trust prompt. **This sends your credentials and session tokens in plaintext.** A web port supplied in `<host>:<port>` is used with either scheme.
+
+With the flag, KVM uses its plaintext port only when the launch JNLP says `-kvmsecure 0`; virtual media uses its plaintext ports only when it says `-vmsecure 0`. The services are independent, so a BMC can use TLS for KVM and plaintext for media. Missing or invalid settings keep TLS, and all TLS connections still verify certificates. Use `--type ami` if AMI KVM offers only plaintext because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
 
 | Service | TLS port | Plaintext port |
 | :--- | ---: | ---: |
+| Web session (login, JNLP, logout) | 443 | 80 |
 | KVM | 7582 | 7578 |
 | Virtual CD | 5124 | 5120 |
 | Virtual floppy | 5126 | 5122 |
@@ -93,7 +96,7 @@ AMI always uses HTTPS for login and defaults to TLS for KVM and virtual media. W
 
 ### First run: trusting the BMC
 
-The first time you connect to a BMC, ipmi-connect shows its certificate (subject, issuer, validity and SHA-256 fingerprint) and asks whether to trust it, before any password is sent. These BMCs use self-signed certificates and only speak TLS 1.0, so the same question covers allowing obsolete TLS for that BMC. A yes is saved in `trust.json` under your config directory (`~/.config/ipmi-connect/` on Linux, `~/Library/Application Support/ipmi-connect/` on macOS) and later runs do not ask. If the certificate changes, ipmi-connect refuses to connect and prints the new fingerprint.
+The first time you connect to a BMC over HTTPS, ipmi-connect shows its certificate (subject, issuer, validity and SHA-256 fingerprint) and asks whether to trust it, before any password is sent. These BMCs use self-signed certificates and often require obsolete TLS, which the same question covers. A yes is saved in `trust.json` under your config directory (`~/.config/ipmi-connect/` on Linux, `~/Library/Application Support/ipmi-connect/` on macOS) and later runs do not ask. If the certificate changes, ipmi-connect refuses to connect and prints the new fingerprint.
 
 For unattended runs, where there is no terminal to answer on, pass the decision on the command line:
 
@@ -101,7 +104,7 @@ For unattended runs, where there is no terminal to answer on, pass the decision 
 ipmi-connect 192.0.2.10 --trust-fingerprint 3F:A2:...:9C --allow-legacy-tls   # the SHA-256 the first run printed
 ```
 
-`--trust-fingerprint` (repeatable) pins a certificate and saves it; for a web certificate that changed it replaces the old pin, so the old certificate is no longer trusted. `--allow-legacy-tls` allows obsolete TLS for that run only. `--allow-insecure-channels` permits a Dell KVM channel that offers no TLS or an AMI service explicitly marked plaintext in its HTTPS launch document.
+`--trust-fingerprint` (repeatable) pins a certificate and saves it; for a web certificate that changed it replaces the old pin, so the old certificate is no longer trusted. `--allow-legacy-tls` allows obsolete TLS for that run only. With AMI's HTTP mode, use `--trust-fingerprint` if a KVM or virtual media TLS certificate needs a pin. Dell and Supermicro still require HTTPS trust before login even with `--allow-insecure-channels`; on Dell, the flag permits a KVM channel that offers no TLS.
 
 Press Ctrl+C to exit. ipmi-connect logs out of the BMC first, because the Dell allows only **one** console session; an unclean exit locks you out until the BMC times the session out.
 

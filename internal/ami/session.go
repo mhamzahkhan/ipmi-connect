@@ -40,10 +40,13 @@ type webSession struct {
 
 func login(ctx context.Context, o Options) (*webSession, error) {
 	var config *tls.Config
-	if o.TLS != nil {
+	origin := bmc.BaseURL(o.Host)
+	if o.AllowInsecureChannels {
+		origin = bmc.HTTPBaseURL(o.Host)
+	} else if o.TLS != nil {
 		config = o.TLS("https")
 	}
-	s := &webSession{http: bmc.NewHTTPClient(setupTimeout, config), origin: bmc.BaseURL(o.Host)}
+	s := &webSession{http: bmc.NewHTTPClient(setupTimeout, config), origin: origin}
 	// A management endpoint must not redirect credentials or the session cookie.
 	s.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	form := url.Values{"WEBVAR_USERNAME": {o.User}, "WEBVAR_PASSWORD": {o.Password}}

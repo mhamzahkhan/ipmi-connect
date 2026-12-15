@@ -7,18 +7,24 @@ a plaintext-only AMI KVM needs explicit selection.
 
 | Endpoint | Default (TLS) | Plaintext port (when permitted) |
 | :--- | ---: | ---: |
-| BMC web UI | 443 (or the web port in `<host>:<port>`) | — |
+| BMC web API (login, JNLP, logout) | 443 | 80 |
 | IVTP KVM | 7582 | 7578 |
 | IUSB CD/DVD | 5124 | 5120 |
 | IUSB floppy | 5126 | 5122 |
 | IUSB removable disk | 5127 | 5123 |
 
-All TLS endpoints use ipmi-connect's certificate policy. Login always uses
-HTTPS. With `--allow-insecure-channels`, `-kvmsecure 0` in the launch JNLP
-permits plaintext IVTP, and `-vmsecure 0` permits plaintext IUSB. The two
-settings are independent. If a setting is secure, missing, invalid or
-repeated, that service uses TLS. Port numbers in the JNLP do not override the
-fixed ports above. A TLS failure never triggers a plaintext retry.
+The web API uses HTTPS by default. `--allow-insecure-channels` switches
+login, console launch and logout to HTTP and skips the HTTPS trust probe.
+**HTTP sends credentials and session tokens in plaintext.** Supplying
+`<host>:<port>` overrides the web port for either scheme.
+
+With the flag, `-kvmsecure 0` in the launch JNLP permits plaintext IVTP, and
+`-vmsecure 0` permits plaintext IUSB. The two settings are independent. If a
+setting is secure, missing, invalid or repeated, that service uses TLS. All
+TLS endpoints still use ipmi-connect's certificate policy; use
+`--trust-fingerprint` to pin a service certificate when using an HTTP web
+session. Port numbers in the JNLP do not override the fixed ports above. A
+TLS failure never triggers a plaintext retry.
 
 If mapping a CD fails with `connection refused` on 5124 and the BMC
 advertises `-vmsecure 0`, enable Media Encryption on the BMC and start a
@@ -96,7 +102,7 @@ socket directly.
 
 ## Compatibility and verification
 
-This integration was exercised against in-process HTTPS, IVTP and IUSB peers
+This integration was exercised against in-process HTTP, HTTPS, IVTP and IUSB peers
 and synthetic ASPEED video. It has not been exercised on live hardware, and
 other MegaRAC firmware may use different protocols or ports.
 Chassis power commands, status updates and result handling were tested against

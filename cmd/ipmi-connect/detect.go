@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/ami"
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
+	"github.com/mhamzahkhan/ipmi-connect/internal/trust"
 )
 
 const (
@@ -21,11 +24,43 @@ const (
 	discoverReplyLimit = 4096
 )
 
-// detectVendor guesses the BMC vendor from its open KVM port, then its web server banner,
-// defaulting to Dell. Port 5900 is ATEN's, unless the web server says it is an iDRAC7/8.
-func detectVendor(host string, tlsPolicy bmc.TLSPolicy) bmc.TargetType {
-	if found := detectByPort(host, tlsPolicy, portOpen); found != bmc.TargetAuto {
-		return found
+// selectTrustedVendor determines whether AMI can use HTTP before probing web TLS.
+// Dell and Supermicro still require web trust before HTTP-based detection or login.
+func selectTrustedVendor(ctx context.Context, opts options, policy *trust.Policy, ask func(string) bool, open func(string, int) bool) (bmc.TargetType, error) {
+	target := bmc.TargetType(strings.ToLower(opts.Type))
+	auto := target == bmc.TargetAuto
+	if auto {
+		log.Printf("[Probe] Detecting BMC vendor for %s...", opts.Host)
+		// 7578 is shared with Dell; only 7582 identifies AMI here.
+		if open(opts.Host, ami.PortTLS) {
+			target = bmc.TargetAMI
+		}
+	}
+
+	if target != bmc.TargetAMI || !opts.AllowInsecureChannels {
+		if err := checkTrust(ctx, policy, opts.Host, ask); err != nil {
+			return "", err
+		}
+	}
+	if target == bmc.TargetAuto {
+		target = detectVendor(opts.Host, tlsPolicyFor(policy, opts.Host), open)
+	}
+	if auto {
+		log.Printf("[Probe] Target identified as: %s", strings.ToUpper(string(target)))
+	}
+	return target, nil
+}
+
+// detectVendor distinguishes Dell from Supermicro by KVM port or web banner.
+func detectVendor(host string, tlsPolicy bmc.TLSPolicy, open func(string, int) bool) bmc.TargetType {
+	if open(host, 7578) { // Avocent APCP on the C6220; also used by plaintext AMI
+		return bmc.TargetDell
+	}
+	if open(host, 5900) {
+		if isIDRAC(host, tlsPolicy) { // Avocent APCP on 5900
+			return bmc.TargetDell
+		}
+		return bmc.TargetSupermicro // ATEN RFB
 	}
 
 	client := bmc.NewHTTPClient(probeHTTPTimeout, tlsPolicy("https"))
@@ -43,23 +78,6 @@ func detectVendor(host string, tlsPolicy bmc.TLSPolicy) bmc.TargetType {
 		}
 	}
 	return bmc.TargetDell
-}
-
-func detectByPort(host string, tlsPolicy bmc.TLSPolicy, open func(string, int) bool) bmc.TargetType {
-	if open(host, ami.PortTLS) {
-		return bmc.TargetAMI
-	}
-	if open(host, 7578) { // Avocent APCP on the C6220; also used by plaintext AMI
-		return bmc.TargetDell
-	}
-	if open(host, 5900) {
-		if isIDRAC(host, tlsPolicy) { // Avocent APCP on 5900
-			return bmc.TargetDell
-		}
-		return bmc.TargetSupermicro // ATEN RFB
-	}
-
-	return bmc.TargetAuto
 }
 
 // isIDRAC reports whether the web server answers /cgi-bin/discover as an iDRAC (iDRAC7 or iDRAC8).

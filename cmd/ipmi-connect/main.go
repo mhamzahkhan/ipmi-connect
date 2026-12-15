@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
-	"strings"
 	"syscall"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
@@ -54,12 +53,13 @@ func main() {
 		stop()
 	}()
 
-	// Settle trust in the BMC's certificate before asking for, or sending, any credential.
+	// Settle HTTPS trust before asking for credentials, unless AMI was opted into HTTP.
 	policy, err := newTrustPolicy(openTrustStore(), opts.Host, opts)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	if err := checkTrust(ctx, policy, opts.Host, askOnTerminal(ctx)); err != nil {
+	targetType, err := selectTrustedVendor(ctx, opts, policy, askOnTerminal(ctx), portOpen)
+	if err != nil {
 		if ctx.Err() != nil {
 			return // interrupted at the question; nothing to clean up yet
 		}
@@ -72,13 +72,6 @@ func main() {
 		log.Fatalf("Error reading password: %v", err)
 	}
 
-	targetType := selectVendor(opts.Type, func() bmc.TargetType {
-		log.Printf("[Probe] Detecting BMC vendor for %s...", opts.Host)
-		targetType := detectVendor(opts.Host, tlsPolicy)
-		log.Printf("[Probe] Target identified as: %s", strings.ToUpper(string(targetType)))
-		return targetType
-	})
-
 	server := web.NewServer(opts.WebPort, bmc.SessionState{
 		Host:         opts.Host,
 		TargetType:   targetType,
@@ -88,9 +81,11 @@ func main() {
 		ScreenHeight: 768,
 	})
 
-	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
-
-	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
+	webPort := "443"
+	if targetType == bmc.TargetAMI && opts.AllowInsecureChannels {
+		webPort = "80"
+	}
+	go reportPing(ctx, webAddress(opts.Host, webPort), server.SetPing)
 
 	var logout func()
 	switch targetType {
@@ -119,12 +114,4 @@ func main() {
 	if err := server.Run(ctx, !opts.NoBrowser); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("Server error: %v", err)
 	}
-}
-
-func selectVendor(requested string, detect func() bmc.TargetType) bmc.TargetType {
-	target := bmc.TargetType(strings.ToLower(requested))
-	if target == bmc.TargetAuto {
-		return detect()
-	}
-	return target
 }

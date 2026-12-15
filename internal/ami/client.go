@@ -26,8 +26,8 @@ const (
 type Options struct {
 	Host, User, Password string
 	TLS                  bmc.TLSPolicy
-	// AllowInsecureChannels permits plaintext only on services marked
-	// insecure in the authenticated launch document.
+	// AllowInsecureChannels uses HTTP for the web session and permits
+	// plaintext KVM and media only when indicated by the launch document.
 	AllowInsecureChannels bool
 	dial                  func(context.Context, string, string) (net.Conn, error)
 }
