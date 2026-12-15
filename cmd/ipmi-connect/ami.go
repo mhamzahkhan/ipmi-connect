@@ -38,7 +38,8 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 		srv.State.Model = "AMI MegaRAC"
 	}
 	srv.State.Authenticated = true
-	srv.State.USBResetUnsupported = true
+	srv.State.USBResetUnavailable = "USB reset is not yet implemented in ipmi-connect's AMI backend"
+	srv.State.SoftOffUnavailable = ami.ErrSoftOffUnavailable.Error()
 	srv.StateMu.Unlock()
 
 	done := make(chan struct{})

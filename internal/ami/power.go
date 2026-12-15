@@ -7,6 +7,8 @@ import (
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 )
 
+var ErrSoftOffUnavailable = errors.New("graceful shutdown is not yet implemented in ipmi-connect's AMI backend; use the BMC web console")
+
 // PowerControl dispatches one IVTP command. A successful write does not
 // establish that the BMC accepted or executed it.
 func (c *Client) PowerControl(action bmc.PowerAction) error {
@@ -21,7 +23,7 @@ func (c *Client) PowerControl(action bmc.PowerAction) error {
 	case bmc.PowerReset:
 		status = 3
 	case bmc.PowerSoftOff:
-		return errors.New("graceful shutdown is not supported on AMI MegaRAC IVTP")
+		return ErrSoftOffUnavailable
 	default:
 		return fmt.Errorf("unknown chassis power action %q", action)
 	}

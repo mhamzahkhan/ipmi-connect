@@ -48,7 +48,8 @@ The supported browser controls send one IVTP opcode 35 packet on the active
 KVM connection, with an empty payload and the action in the header's status
 field: 0 off, 1 on, 2 cycle, or 3 hard reset. Action 5 is described as
 “soft reset” in reference notes, but its effect is unverified; it is not sent
-for graceful shutdown, which is unsupported. A successful write means the
+for graceful shutdown. Use the BMC's own web console for graceful shutdown
+where available. A successful write means the
 command was dispatched, not that it was executed. There is no retry or fallback.
 
 Opcode 34's layout and opcode 36's result codes are unverified. Both are
@@ -80,5 +81,7 @@ This integration was exercised against in-process HTTPS, IVTP and IUSB peers
 and synthetic ASPEED video. It has not been exercised on live hardware, and
 other MegaRAC firmware may use different protocols or ports.
 Chassis power dispatch and ignored status packets were tested against fake IVTP
-peers only. Media USB reset and separately encrypted AMI video payloads are
-unsupported.
+peers only. The client does not yet implement USB reset or separately
+encrypted AMI video payloads. Opening another IUSB connection remaps the
+image; it is not known to make the host re-enumerate the USB device while
+preserving all mappings.

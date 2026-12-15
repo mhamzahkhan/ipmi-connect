@@ -119,13 +119,15 @@ import { setupView } from '/view.js';
 
       serverTarget.textContent = data.host || '127.0.0.1';
       vendorBadge.textContent = (data.target_type || 'IPMI').toUpperCase();
-      document.getElementById('btnUsbReset').hidden = data.usb_reset_unsupported === true;
+      const usbReset = document.getElementById('btnUsbReset');
+      usbReset.disabled = !!data.usb_reset_unavailable;
+      if (data.usb_reset_unavailable) usbReset.title = data.usb_reset_unavailable;
       // The server decodes the stream, so it reports the BMC's frame rate; the browser only sees
       // changes.
       statFPS.textContent = `FPS: ${data.fps || 0}`;
       // The server times a TCP connect to the BMC; 0 or absent means it is unreachable or unknown.
       statLatency.textContent = data.ping_ms ? `Ping: ${Math.max(1, Math.round(data.ping_ms))} ms` : 'Ping: -- ms';
-      showPower(data.power_state, data.target_type);
+      showPower(data.power_state, data.soft_off_unavailable);
       // Console notices such as "No video signal" or "View only"; empty when all is well.
       const notice = document.getElementById('statNotice');
       notice.textContent = data.status_text || '';
@@ -138,9 +140,9 @@ import { setupView } from '/view.js';
     }
   }
 
-  // Power On is disabled while on; Shut Down is disabled while off or unsupported on AMI.
+  // Power On is disabled while on; Shut Down is disabled while off or unavailable.
   // The reading can be up to 15 s old, so hard actions always stay available.
-  function showPower(state, targetType) {
+  function showPower(state, softOffUnavailable) {
     const pill = document.getElementById('powerPill');
     const on = state === 'ON';
     const off = state === 'OFF';
@@ -149,10 +151,8 @@ import { setupView } from '/view.js';
     pill.classList.toggle('off', off);
     document.getElementById('btnPowerOn').disabled = on;
     const soft = document.getElementById('btnPowerSoft');
-    const ami = (targetType || '').toLowerCase() === 'ami';
-    soft.disabled = off || ami;
-    soft.title = ami ? 'Graceful shutdown is not supported on AMI MegaRAC IVTP' :
-      'Ask the operating system to shut down (ACPI power button)';
+    soft.disabled = off || !!softOffUnavailable;
+    soft.title = softOffUnavailable || 'Ask the operating system to shut down (ACPI power button)';
   }
 
   // After a power action the server re-reads the state every second for 30 s; follow it.

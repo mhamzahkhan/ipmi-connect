@@ -127,17 +127,18 @@ func TestMediaAPIUnsupportedConsole(t *testing.T) {
 	}
 }
 
-func TestMediaAPIUnsupportedUSBReset(t *testing.T) {
+func TestMediaAPIUnavailableUSBReset(t *testing.T) {
 	console := &fakeMediaConsole{}
 	srv, h := mediaServer(t, console)
-	srv.State.USBResetUnsupported = true
+	const reason = "USB reset is not implemented in this backend"
+	srv.State.USBResetUnavailable = reason
 	status := mediaRequest(srv, h, http.MethodGet, "/api/status", "")
 	var fields map[string]any
-	if err := json.Unmarshal(status.Body.Bytes(), &fields); err != nil || fields["usb_reset_unsupported"] != true {
-		t.Fatalf("status did not advertise unsupported USB reset: %s", status.Body)
+	if err := json.Unmarshal(status.Body.Bytes(), &fields); err != nil || fields["usb_reset_unavailable"] != reason {
+		t.Fatalf("status did not explain unavailable USB reset: %s", status.Body)
 	}
 	reset := mediaRequest(srv, h, http.MethodPost, "/api/media/usb-reset", "")
-	if reset.Code != http.StatusNotImplemented || len(console.calls) != 0 {
+	if reset.Code != http.StatusNotImplemented || len(console.calls) != 0 || !strings.Contains(reset.Body.String(), reason) {
 		t.Fatalf("unsupported reset returned HTTP %d, backend calls %v", reset.Code, console.calls)
 	}
 	if media := mediaRequest(srv, h, http.MethodGet, "/api/media", ""); media.Code != http.StatusOK {

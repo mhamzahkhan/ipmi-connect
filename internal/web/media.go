@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 
@@ -85,10 +86,10 @@ func (s *Server) mediaRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /api/media/usb-reset", s.media(func(vm bmc.VirtualMedia, r *http.Request) error {
 		s.StateMu.RLock()
-		unsupported := s.State.USBResetUnsupported
+		reason := s.State.USBResetUnavailable
 		s.StateMu.RUnlock()
-		if unsupported {
-			return errors.ErrUnsupported
+		if reason != "" {
+			return fmt.Errorf("%s: %w", reason, errors.ErrUnsupported)
 		}
 		return vm.USBReset()
 	}))

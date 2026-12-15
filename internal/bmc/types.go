@@ -26,8 +26,9 @@ type SessionState struct {
 	PingMS       float64 `json:"ping_ms,omitempty"`
 	StatusText   string  `json:"status_text"`
 	VirtualMedia string  `json:"virtual_media"`
-	// USBResetUnsupported hides the media USB reset control on backends without it.
-	USBResetUnsupported bool `json:"usb_reset_unsupported,omitempty"`
+	// Nonempty reasons describe unavailable client actions, not hardware capabilities.
+	USBResetUnavailable string `json:"usb_reset_unavailable,omitempty"`
+	SoftOffUnavailable  string `json:"soft_off_unavailable,omitempty"`
 }
 
 // PowerAction represents a chassis power command
