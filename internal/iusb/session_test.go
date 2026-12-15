@@ -144,21 +144,31 @@ func TestMediaWritesAndEject(t *testing.T) {
 		t.Run(fmt.Sprintf("read-only=%t", readOnly), func(t *testing.T) {
 			s, peer, img := mapPlain(t, readOnly)
 			data := bytes.Repeat([]byte{0x3a}, 512)
-			resp := mediaExchange(t, peer, append(scsiRequest(0x2a, 1, 1, 512), data...))
-			if len(resp) != 29 {
-				t.Fatalf("write response echoed %d data bytes", len(resp)-29)
+			for _, op := range []byte{0x2a, 0xaa} {
+				req := scsiRequest(op, 1, 1, 512)
+				if op == 0xaa {
+					binary.BigEndian.PutUint32(req[15:], 1) // WRITE(12) count
+				}
+				binary.LittleEndian.PutUint32(req[25:], 512)
+				write := append(req, data...)
+				want := bytes.Clone(write)
+				clear(want[:4])
+				clear(want[25:29])
+				if got := mediaExchange(t, peer, write); !bytes.Equal(got, want) {
+					t.Fatalf("WRITE opcode %#x: reply length %d (want %d), full request must be echoed with zero data-in", op, len(got), len(want))
+				}
 			}
 			if readOnly {
 				sense := scsiRequest(0x03, 0, 0, 18)
 				sense[13] = 18
-				resp = mediaExchange(t, peer, sense)
+				resp := mediaExchange(t, peer, sense)
 				if len(resp) != 47 || resp[31]&15 != 7 || resp[41] != 0x27 {
 					t.Fatalf("write protection sense not returned: %x", resp)
 				}
 			}
-			resp = mediaExchange(t, peer, scsiRequest(0x28, 1, 1, 512))
+			resp := mediaExchange(t, peer, scsiRequest(0x28, 1, 1, 512))
 			want := data
-			var written int64 = 512
+			var written int64 = 1024
 			if readOnly {
 				want, written = make([]byte, 512), 0
 			}
@@ -325,7 +335,11 @@ func mediaExchange(t *testing.T, peer net.Conn, req []byte) []byte {
 	if _, err := io.ReadFull(peer, body); err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(body[25:]) != size-29 || binary.LittleEndian.Uint32(body) != size-29 ||
+	wantDataIn := size - 29
+	if req[9] == 0x2a || req[9] == 0xaa {
+		wantDataIn = 0
+	}
+	if binary.LittleEndian.Uint32(body[25:]) != wantDataIn || binary.LittleEndian.Uint32(body) != wantDataIn ||
 		!bytes.Equal(body[4:25], req[4:25]) {
 		t.Fatal("IUSB response did not echo the envelope or set the response length")
 	}

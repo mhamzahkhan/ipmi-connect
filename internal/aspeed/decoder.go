@@ -135,17 +135,21 @@ func (d *Decoder) Decode(h Header, bitstream []byte) error {
 		return ErrFrameTooLarge
 	}
 	if d.first || d.luma != h.LumaSelector || d.chroma != h.ChromaSelector || d.advance != h.AdvanceSelector ||
-		d.chromaUsesLuma != h.ChromaUsesLuma {
+		d.chromaUsesLuma != h.ChromaUsesLuma || d.ami != h.AMI {
 		d.luma, d.chroma, d.advance = h.LumaSelector, h.ChromaSelector, h.AdvanceSelector
 		d.chromaUsesLuma = h.ChromaUsesLuma
 		chromaTables := &chromaQuantTables
 		if h.ChromaUsesLuma {
 			chromaTables = &lumaQuantTables
 		}
-		d.qt[0] = quantTable(&lumaQuantTables, d.luma)
-		d.qt[1] = quantTable(chromaTables, d.chroma)
-		d.qt[2] = quantTable(&lumaQuantTables, d.advance)
-		d.qt[3] = quantTable(chromaTables, d.advance)
+		load := quantTable
+		if h.AMI {
+			load = amiQuantTable
+		}
+		d.qt[0] = load(&lumaQuantTables, d.luma)
+		d.qt[1] = load(chromaTables, d.chroma)
+		d.qt[2] = load(&lumaQuantTables, d.advance)
+		d.qt[3] = load(chromaTables, d.advance)
 		d.first = false
 	}
 	d.ami = h.AMI
@@ -182,8 +186,15 @@ func (d *Decoder) Decode(h Header, bitstream []byte) error {
 
 	if size := d.width * d.height * 4; d.out == nil || len(d.out) < size {
 		d.out = make([]byte, size)
-		for i := range d.out {
-			d.out[i] = 0xff
+		if d.ami {
+			// A new AMI picture is opaque black until its first tile updates.
+			for i := 3; i < len(d.out); i += 4 {
+				d.out[i] = 0xff
+			}
+		} else {
+			for i := range d.out {
+				d.out[i] = 0xff
+			}
 		}
 	}
 	d.decodeBuffer(len(bitstream))
@@ -202,6 +213,32 @@ func quantTable(tables *[16][64]int32, sel byte) [64]int32 {
 		return tables[sel]
 	}
 	return [64]int32{}
+}
+
+// amiQuantTable uses the same quantizers as the ASPEED tables, but AMI
+// interprets the original byte as signed and clamps it to 1 before AAN scaling.
+// The shared tables already contain truncated AAN-scaled values, so compare
+// against the scaled sign boundary without reconstructing the original byte.
+func amiQuantTable(tables *[16][64]int32, sel byte) [64]int32 {
+	table := quantTable(tables, sel)
+	var aan [8]float64
+	for i := range aan {
+		aan[i] = math.Sqrt2 * math.Cos(float64(i)*math.Pi/16)
+	}
+	aan[0], aan[4] = 1, 1
+	for i, value := range table {
+		scale := aan[i/8] * aan[i%8]
+		if value>>16 < int32(128*scale) {
+			continue
+		}
+		// In luma table 0, truncation puts these two positive
+		// coefficients in the same bucket as the sign boundary.
+		if tables == &lumaQuantTables && sel == 0 && (i == 61 || i == 63) {
+			continue
+		}
+		table[i] = int32(scale) << 16
+	}
+	return table
 }
 
 // decodeBuffer walks the block headers. Like the reference it compares the word index with the
@@ -375,17 +412,9 @@ func (d *Decoder) decompressVQ(bitMapBits int) {
 			d.skipBits(bitMapBits)
 		}
 	}
-	if d.ami && d.mode420 == 1 {
-		// The palette bitmap represents 8×8 colour samples over a 16×16 tile.
-		x, y := d.mbx*16, d.mby*16
-		for row := 0; row < min(16, d.height-y); row++ {
-			for col := 0; col < min(16, d.width-x); col++ {
-				m := (row/2)*8 + col/2
-				d.putRGB(((y+row)*d.width+x+col)*4, float64(d.block[m]), float64(d.block[m+64]), float64(d.block[m+128]))
-			}
-		}
-		return
-	}
+	// In AMI 4:2:0, the palette writes only the first three 8×8 planes.
+	// The converter still reads four luma and two chroma planes; the
+	// remaining three planes retain their values from earlier tiles.
 	d.convertYUVToRGB()
 }
 
@@ -637,19 +666,30 @@ func (d *Decoder) convertYUVToRGB() {
 	if d.height == 608 && d.mby == 37 { // 800x600 support in the reference
 		rows = 8
 	}
-	cols := 16 // the ASPEED reference writes complete rows
+	stride := w
 	if d.ami {
-		rows = min(rows, d.height-d.mby*16)
-		cols = min(cols, w-d.mbx*16)
+		// AMI starts at the tile's padded offset, writes each tile row
+		// using the unpadded width, then presents with the padded stride.
+		stride = (w + 15) &^ 15
+		pos = d.mby*16*stride + d.mbx*16
+		if (d.height+15)&^15 == 608 && d.mby == 37 {
+			rows = 8
+		}
 	}
 	for j := 0; j < rows; j++ {
-		n, idx := pos*4, j*16
-		for i := 0; i < cols; i++ {
+		for i := 0; i < 16; i++ {
+			idx := j*16 + i
 			m := int(yuv420Chroma[idx])
 			y := d.block[int(yuv420Block[idx])*64+int(yuv420Index[idx])]
-			d.putRGB(n, float64(y), float64(d.block[256+m]), float64(d.block[320+m]))
-			idx++
-			n += 4
+			pixel := pos + i
+			if d.ami && stride > w {
+				row, col := pixel/stride, pixel%stride
+				if col >= w {
+					continue
+				}
+				pixel = row*w + col
+			}
+			d.putRGB(pixel*4, float64(y), float64(d.block[256+m]), float64(d.block[320+m]))
 		}
 		pos += w
 	}

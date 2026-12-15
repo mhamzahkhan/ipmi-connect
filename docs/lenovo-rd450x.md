@@ -50,10 +50,12 @@ mass-storage command starts at payload offset 9. Replies echo the command
 envelope and packet instance and sequence, then append any data-in bytes.
 Both payload offsets 0 and 25 contain the length of the appended data; the
 BMC uses offset 25 for delivery to the host. A transfer is limited to 128 KiB.
-WRITE data is taken from the end of the request and is never echoed. It can
-modify only addressed sectors of a writable IMG. ISO media is always
-read-only. A guest eject is acknowledged before the drive socket is closed;
-the browser's eject action closes its socket directly.
+WRITE data is taken from the end of the request. The reply echoes the entire
+request payload, including those bytes, with both data lengths zero: there
+are no additional data-in bytes. Only addressed sectors of a writable IMG
+can be modified. ISO media is always read-only. A guest eject is acknowledged
+before the drive socket is closed; the browser's eject action closes its
+socket directly.
 
 ## Verification
 

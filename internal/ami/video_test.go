@@ -2,36 +2,73 @@ package ami
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"testing"
 )
 
-func vqFrame(w, h uint16, mode byte) []byte {
+func syntheticFrame(w, h uint16, mode byte, words [3]uint32) []byte {
 	frame := make([]byte, 98)
 	binary.LittleEndian.PutUint16(frame[2:], 86)
 	binary.LittleEndian.PutUint16(frame[13:], w)
 	binary.LittleEndian.PutUint16(frame[15:], h)
 	frame[55] = mode
 	binary.LittleEndian.PutUint32(frame[69:], 12)
-	// One palette-index-0 VQ tile, followed by end of frame.
-	binary.LittleEndian.PutUint32(frame[86:], 0x59210101) // update palette 0: Y=0x90, Cb=Cr=0x80
-	binary.LittleEndian.PutUint32(frame[90:], 0x20000000)
+	for i, word := range words {
+		binary.LittleEndian.PutUint32(frame[86+4*i:], word)
+	}
 	return frame
+}
+
+func vqFrame(w, h uint16, mode byte) []byte {
+	// Palette-index-0 tile (Y=0x90, Cb=Cr=0x80), then end of frame.
+	return syntheticFrame(w, h, mode, [3]uint32{0x59210101, 0x20000000, 0})
 }
 
 func TestVideoVQAndResolutionChange(t *testing.T) {
 	var d VideoDecoder
-	for _, size := range []struct {
-		w, h uint16
-		mode byte
-	}{{8, 8, 0}, {16, 16, 1}, {13, 9, 1}} {
-		w, h, rgba, err := d.Decode(vqFrame(size.w, size.h, size.mode))
-		if err != nil || w != int(size.w) || h != int(size.h) {
+	for _, size := range [][2]uint16{{8, 8}, {7, 5}} {
+		w, h, rgba, err := d.Decode(vqFrame(size[0], size[1], 0))
+		if err != nil || w != int(size[0]) || h != int(size[1]) {
 			t.Fatalf("bad geometry: %dx%d, err = %v", w, h, err)
 		}
 		if !bytes.Equal(rgba, bytes.Repeat([]byte{149, 149, 149, 255}, w*h)) {
 			t.Fatalf("unexpected pixels for %dx%d: first %v, last %v", w, h, rgba[:4], rgba[len(rgba)-4:])
 		}
+	}
+}
+
+func TestVideoMatchesRD450XReference(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		raw  []byte
+		want string // SHA-256 of DecodeRGBA on the same input in rd450x-console
+	}{
+		{
+			// JPEG block: zero DC in all channels; Cb has a single +31 AC at
+			// horizontal frequency 4, whose unsigned quantizer is above 127.
+			"JPEG-signed-quant", syntheticFrame(8, 8, 0, [3]uint32{0x028ffe7f, 0x81200000, 0}),
+			"2eec7441c8fb26ee29eb38e8f4de4eb283599817e0b40c17acd080cdddb40640",
+		},
+		{"VQ-420", vqFrame(16, 16, 1), "1a0d83c0e7408f11e885358e756aeb85541ad4f05391be85be8191279f137e06"},
+		{"VQ-420-odd-size", vqFrame(13, 9, 1), "5e781848e90c2d5e49bb83ccb7d77e0a97044d5e9f765604203b6a3ab14ec2a9"},
+		{
+			// Skip to tile (1,1) of a new, non-aligned framebuffer.
+			"VQ-420-offset", syntheticFrame(30, 19, 1, [3]uint32{0xd0101921, 0x01012000, 0}),
+			"284e0902893252c08cabc957fd22297008a809f6bd3bc86d9ff4cf4e01f2aa2a",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var d VideoDecoder
+			_, _, rgba, err := d.Decode(tt.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := fmt.Sprintf("%x", sha256.Sum256(rgba)); got != tt.want {
+				t.Fatalf("pixel digest = %s; want %s (first %v, last %v)", got, tt.want, rgba[:4], rgba[len(rgba)-4:])
+			}
+		})
 	}
 }
 

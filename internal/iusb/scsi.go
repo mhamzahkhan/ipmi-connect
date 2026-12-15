@@ -36,13 +36,12 @@ func command(req []byte, target atenvm.SCSITarget, blockSize uint32) (reply []by
 			return nil, false, errors.New("IUSB block count exceeds transfer limit")
 		}
 		if op == atenvm.CmdWrite10 || op == atenvm.CmdWrite12 {
-			// A WRITE puts its data in the tail of the request. Never echo it or
-			// use command-envelope bytes to fill a truncated write.
+			// A WRITE puts its data in the tail of the request. Its reply
+			// echoes the whole request, with zero data-in after that echo.
 			if int(n) > len(req)-envelopeLen {
 				return nil, false, errors.New("truncated IUSB write data")
 			}
-			envelope = req[:len(req)-int(n)]
-			target.WriteData(cdb, req[len(envelope):])
+			target.WriteData(cdb, req[len(req)-int(n):])
 		} else {
 			// The CDB is authoritative for block transfers in the working protocol.
 			data, _ = target.Execute(cdb, uint32(n))
