@@ -1,6 +1,6 @@
 # ipmi-connect
 
-A browser console for old Dell (Avocent) and Supermicro (ATEN) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab.
+A browser console for old Dell (Avocent, iDRAC7 and iDRAC8) and Supermicro (ATEN) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab.
 
 ![The ipmi-connect console showing a Linux host with a virtual CD attached](docs/images/console.png)
 
@@ -46,6 +46,8 @@ A contributor has also tried these Supermicro boards. Login, live video and the 
 | A1SRi-2558F | ASPEED AST2400 | 2.23, `iKVM__V1.69.25` viewer | TLS 1.2 web UI, "KVM SSL" on, AST2100 video encoding; power status verified |
 | X9SRi-3F / X9SRE-3F | Nuvoton WPCM450 | 3.20 (2014-11-17) | Web UI on a non-default port |
 | H8SGL-F | Nuvoton WPCM450 | 3.20 | AMD Opteron board |
+
+**Other Dell servers that probably work.** The R230 support covers the iDRAC8 firmware family, so other 13th-generation PowerEdge servers with iDRAC8 should work the same way. That's the R330, R430, R530, R630, R730, R730xd, R830 and R930, the T130, T330, T430 and T630, the M630 and FC630 blades, and the C6320. 12th-generation servers with iDRAC7 (R320, R420, R520, R620, R720, R720xd, R820, T320, T420, T620, M620) use the same protocols. Only the R230 has been tested. The iDRAC's virtual console needs an Enterprise licence, and virtual media needs its attach mode set to Attached or Auto-attach. If you try one of these, please open an issue or PR saying how it went.
 
 ## How to run
 
