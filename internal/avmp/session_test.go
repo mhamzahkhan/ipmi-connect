@@ -521,3 +521,103 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// iDRAC8 reports its drives as type 0 while its virtual media is set to Detached; say so.
+func TestMapExplainsDetachedVirtualMedia(t *testing.T) {
+	bmc, s := open(t)
+	res := make(chan error, 1)
+	go func() {
+		_, err := s.Map(context.Background(), iso(), MapOptions{Target: TargetCD, Size: 3 * cdBlockSize})
+		res <- err
+	}()
+	for {
+		select {
+		case err := <-res:
+			if err == nil || !strings.Contains(err.Error(), "Attached") {
+				t.Errorf("err = %v, want a hint to set virtual media to Attached", err)
+			}
+			return
+		default:
+		}
+		_ = bmc.conn.SetReadDeadline(time.Now().Add(time.Second))
+		hdr := make([]byte, 12)
+		if _, err := io.ReadFull(bmc.conn, hdr); err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		if binary.BigEndian.Uint16(hdr[8:10]) == typeGetVDiskInfo {
+			bmc.send(typeVDiskInfo, vdiskInfo([2]byte{0, 0}, [2]byte{0, 0}))
+		}
+	}
+}
+
+// iDRAC8 sends heartbeats, some framed with "APCP"; each one is answered with a heartbeat.
+func TestAnswersBMCHeartbeats(t *testing.T) {
+	for _, magic := range []string{"AVMP", "APCP"} {
+		t.Run(magic, func(t *testing.T) {
+			server, client := net.Pipe()
+			t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
+			bmc := &fakeBMC{t: t, conn: server}
+			s := NewSession(client, "user", "pass")
+			s.heartbeatEvery = time.Hour // only answers, no heartbeats of our own
+			errc := make(chan error, 1)
+			go func() { errc <- s.Open(context.Background()) }()
+			bmc.expect(typeLogin)
+			bmc.send(typeLoginStatus, loginStatus(0))
+			if err := <-errc; err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			t.Cleanup(func() { go func() { _, _ = io.Copy(io.Discard, server) }(); _ = s.Close() })
+
+			pkt := append([]byte(magic), 0, 0, 0, 12, 0x84, 0x00, 0, 0)
+			if _, err := server.Write(pkt); err != nil {
+				t.Fatal(err)
+			}
+
+			_ = server.SetReadDeadline(time.Now().Add(2 * time.Second))
+			hdr := make([]byte, 12)
+			if _, err := io.ReadFull(server, hdr); err != nil {
+				t.Fatalf("no heartbeat answer: %v", err)
+			}
+			if typ := binary.BigEndian.Uint16(hdr[8:10]); typ != typeHeartbeat {
+				t.Errorf("answer type %#04x, want heartbeat", typ)
+			}
+		})
+	}
+}
+
+// If the BMC answers our heartbeats too, answering each of its own would ping-pong forever:
+// a burst of heartbeats gets one answer.
+func TestHeartbeatAnswersAreRateLimited(t *testing.T) {
+	server, client := net.Pipe()
+	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
+	bmc := &fakeBMC{t: t, conn: server}
+	s := NewSession(client, "user", "pass")
+	s.heartbeatEvery = time.Hour
+	errc := make(chan error, 1)
+	go func() { errc <- s.Open(context.Background()) }()
+	bmc.expect(typeLogin)
+	bmc.send(typeLoginStatus, loginStatus(0))
+	if err := <-errc; err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { go func() { _, _ = io.Copy(io.Discard, server) }(); _ = s.Close() })
+
+	answers := make(chan uint16, 8)
+	go func() {
+		for {
+			hdr := make([]byte, 12)
+			if _, err := io.ReadFull(server, hdr); err != nil {
+				return
+			}
+			answers <- binary.BigEndian.Uint16(hdr[8:10])
+		}
+	}()
+	for range 3 {
+		bmc.send(typeHeartbeat, []byte{0, 0})
+	}
+
+	time.Sleep(300 * time.Millisecond)
+	if n := len(answers); n != 1 {
+		t.Errorf("answered %d heartbeats, want 1", n)
+	}
+}

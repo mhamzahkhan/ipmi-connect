@@ -4,10 +4,11 @@ import "encoding/binary"
 
 // Avocent packet IDs.
 const (
-	pktVideoAck      uint16 = 0      // client -> video channel, acknowledges one video frame
-	pktVideoAuth     uint16 = 1      // client -> video channel, authenticates with the session token
-	pktVideoAuthResp uint16 = 132    // video channel -> client
-	pktVideoFrame    uint16 = 134    // video channel -> client, ASPEED bitstream (magic 0xDEADBEEF)
+	pktVideoAck      uint16 = 0   // client -> video channel, acknowledges one video frame
+	pktVideoAuth     uint16 = 1   // client -> video channel, authenticates with the session token
+	pktVideoAuthResp uint16 = 132 // video channel -> client
+	pktVideoFrame    uint16 = 134 // video channel -> client, ASPEED bitstream (magic 0xDEADBEEF)
+	// DVC frames (iDRAC7/8) are packets 129-131 and 138; dvc.ModeForPacket names them.
 	pktControlAuth   uint16 = 258    // client -> control channel, one-time JNLP credentials
 	pktKey           uint16 = 512    // USB HID key press/release
 	pktPointer       uint16 = 513    // absolute mouse position and buttons
@@ -16,6 +17,10 @@ const (
 	pktSetScale1to1  uint16 = 772    // 1:1 scaling, sent once when enabling video
 	pktEnableVideo   uint16 = 782    // turns the video stream on
 	pktHeartbeat     uint16 = 0x0400 // keeps the 30s control-channel watchdog quiet
+
+	// pktSetDVCColorDepth confirms the BMC's DVC colour mode; the vendor viewer sends it (body
+	// byte 0 = 1) whenever the DVC packet ID changes, including the first DVC packet.
+	pktSetDVCColorDepth uint16 = 0x0403
 
 	pktRequestVMCredentials uint16 = 0x0427 // asks for one-time virtual media tokens (payload u32 30)
 	pktVMCredentials        uint16 = 0x8434 // user and password tokens, 32 bytes each, NUL-padded

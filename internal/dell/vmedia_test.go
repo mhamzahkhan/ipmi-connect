@@ -138,7 +138,7 @@ func TestVirtualMediaThroughTheControlChannel(t *testing.T) {
 	released := make(chan struct{}, 1)
 	host, port := fakeAPCP(t, avmpBMC(t, released))
 	c := NewClient(host, "root", "pw")
-	c.VPort = port
+	c.KMPort = port
 	fakeControl(t, c, "719885386", "1649760492")
 
 	iso := filepath.Join(t.TempDir(), "test.iso")

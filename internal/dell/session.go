@@ -19,6 +19,9 @@ import (
 var (
 	st1Regex = regexp.MustCompile(`CSRF_TOKEN_1\s*=\s*"ST1"\s*\+\s*"="\s*\+\s*"([0-9a-fA-F]+)"|(?:ST1=)([0-9a-fA-F]+)`)
 	st2Regex = regexp.MustCompile(`CSRF_TOKEN_2_VALUE\s*=\s*"([0-9a-fA-F]+)"|(?:ST2\s*:\s*)([0-9a-fA-F]+)`)
+
+	// forwardURLTokensRegex reads "<forwardUrl>index.html?ST1=…,ST2=…</forwardUrl>" from an iDRAC7/8 login reply.
+	forwardURLTokensRegex = regexp.MustCompile(`<forwardUrl>[^<]*\bST1=([0-9a-fA-F]+),ST2=([0-9a-fA-F]+)`)
 )
 
 // encodeSetValue implements Avocent password character escaping before URL encoding.
@@ -116,8 +119,15 @@ func (c *Client) Login() error {
 		return fmt.Errorf("login failed: %s", strings.TrimSpace(body))
 	}
 
-	if err := c.FetchCSRFTokens(); err != nil {
-		log.Printf("[Dell] Notice: post-login CSRF token fetch: %v", err)
+	// iDRAC7/8 put the tokens in the login reply; the C6220 only embeds them in index.html.
+	if m := forwardURLTokensRegex.FindStringSubmatch(body); m != nil {
+		c.ST1Token, c.ST2Token = m[1], m[2]
+		c.tokensFromLoginReply = true
+	} else {
+		c.tokensFromLoginReply = false
+		if err := c.FetchCSRFTokens(); err != nil {
+			log.Printf("[Dell] Notice: post-login CSRF token fetch: %v", err)
+		}
 	}
 
 	c.IsLoggedIn = true
@@ -164,9 +174,7 @@ type JNLPResponse struct {
 
 // FetchKVMParameters downloads viewer.jnlp to acquire one-time session credentials.
 func (c *Client) FetchKVMParameters() error {
-	ts := time.Now().UnixMilli()
-	st1, _ := c.csrfTokens()
-	urlStr := fmt.Sprintf("%s/viewer.jnlp(%s@0@%d)?ST1=%s", bmc.BaseURL(c.Host), c.Host, ts, st1)
+	urlStr := c.viewerJNLPURL(time.Now().UnixMilli())
 
 	req, err := http.NewRequest("GET", urlStr, nil)
 	if err != nil {
@@ -224,6 +232,21 @@ func (c *Client) FetchKVMParameters() error {
 	c.KMPort, c.VPort = kmPort, vPort
 	log.Printf("[Dell] KVM tokens acquired (kmport=%d, vport=%d)", c.KMPort, c.VPort)
 	return nil
+}
+
+// viewerJNLPURL builds the viewer.jnlp URL. Each board family ignores the other's form, answering
+// with a JNLP that carries no KVM credentials: the C6220 wants ST1 in the query, and iDRAC7/8 want
+// it inside the parentheses after a window title (which the BMC echoes back as the title argument).
+func (c *Client) viewerJNLPURL(epochMillis int64) string {
+	c.SessionMu.Lock()
+	st1, inParens := c.ST1Token, c.tokensFromLoginReply
+	c.SessionMu.Unlock()
+
+	base := bmc.BaseURL(c.Host)
+	if inParens {
+		return fmt.Sprintf("%s/viewer.jnlp(%s@0@ipmi-connect@%d@ST1=%s)", base, c.Host, epochMillis, st1)
+	}
+	return fmt.Sprintf("%s/viewer.jnlp(%s@0@%d)?ST1=%s", base, c.Host, epochMillis, st1)
 }
 
 // csrfTokens returns the ST1/ST2 tokens under SessionMu, which Login holds while replacing them.

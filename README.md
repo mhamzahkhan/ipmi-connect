@@ -1,6 +1,6 @@
 # ipmi-connect
 
-A browser console for old Dell (Avocent) and Supermicro (ATEN) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab.
+A browser console for old Dell (Avocent, iDRAC7 and iDRAC8) and Supermicro (ATEN) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab.
 
 ![The ipmi-connect console showing a Linux host with a virtual CD attached](docs/images/console.png)
 
@@ -18,24 +18,24 @@ ipmi-connect talks to the BMCs' own KVM and virtual media protocols directly and
 
 ## Supported hardware
 
-It has been tested on the two boards I own. Other BMCs running the same firmware families may work, but I can't promise anything.
+It has been tested on the three boards I own. Other BMCs running the same firmware families may work, but I can't promise anything.
 
 **Got a different board?** I'd love a PR that makes it work, even partly. You test on your hardware, and I'll keep it working. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-| | Dell PowerEdge C6220 II | Supermicro X8DTL-6F |
-| :--- | :--- | :--- |
-| BMC | ASPEED AST2300, Avocent firmware 2.62.5 | Winbond WPCM450, ATEN firmware 3.13 |
-| KVM protocol | Avocent APCP, two TLS sockets on 7578 | ATEN RFB 3.8 on 5900 |
+| | Dell PowerEdge C6220 II | Dell PowerEdge R230 | Supermicro X8DTL-6F |
+| :--- | :--- | :--- | :--- |
+| BMC | ASPEED AST2300, Avocent firmware 2.62.5 | iDRAC8 firmware 2.86, Enterprise licence | Winbond WPCM450, ATEN firmware 3.13 |
+| KVM protocol | Avocent APCP, two TLS sockets on 7578 | Avocent APCP, two TLS sockets on 5900 | ATEN RFB 3.8 on 5900 |
 
-| Feature | Dell | Supermicro |
-| :--- | :--- | :--- |
-| Login / clean logout | Works | Works |
-| Live video | Works (Go ASPEED decoder, verified frame-for-frame against Aspeed's reference) | Works (Go Hermon decoder) |
-| Keyboard | Works (USB HID) | Works (USB HID) |
-| Mouse | Works | Works (absolute position and buttons verified on hardware) |
-| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented |
-| Power control | Works | Status verified; commands over the KVM socket or `ipmi.cgi` |
-| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues |
+| Feature | Dell C6220 | Dell R230 (iDRAC8) | Supermicro |
+| :--- | :--- | :--- | :--- |
+| Login / clean logout | Works | Works | Works |
+| Live video | Works (Go ASPEED decoder, verified frame-for-frame against Aspeed's reference) | Works (Go DVC decoder) | Works (Go Hermon decoder) |
+| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) |
+| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) |
+| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented |
+| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` |
+| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues |
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
@@ -46,6 +46,8 @@ A contributor has also tried these Supermicro boards. Login, live video and the 
 | A1SRi-2558F | ASPEED AST2400 | 2.23, `iKVM__V1.69.25` viewer | TLS 1.2 web UI, "KVM SSL" on, AST2100 video encoding; power status verified |
 | X9SRi-3F / X9SRE-3F | Nuvoton WPCM450 | 3.20 (2014-11-17) | Web UI on a non-default port |
 | H8SGL-F | Nuvoton WPCM450 | 3.20 | AMD Opteron board |
+
+**Other Dell servers that probably work.** The R230 support covers the iDRAC8 firmware family, so other 13th-generation PowerEdge servers with iDRAC8 should work the same way. That's the R330, R430, R530, R630, R730, R730xd, R830 and R930, the T130, T330, T430 and T630, the M630 and FC630 blades, and the C6320. 12th-generation servers with iDRAC7 (R320, R420, R520, R620, R720, R720xd, R820, T320, T420, T620, M620) use the same protocols. Only the R230 has been tested. The iDRAC's virtual console needs an Enterprise licence, and virtual media needs its attach mode set to Attached or Auto-attach. If you try one of these, please open an issue or PR saying how it went.
 
 ## How to run
 
@@ -104,7 +106,7 @@ Other tools do some of this, but none did everything I wanted: both of my boards
 | Project | What it does | Why it didn't fit |
 | :--- | :--- | :--- |
 | [smkvm](https://github.com/glennswest/smkvm) | Native macOS console for ATEN iKVM (X8/X9/X10) | macOS only; no virtual media |
-| [modern-idrac-client](https://github.com/the-curve-consulting/modern-idrac-client) | Go client and console for Dell iDRAC6/7/8/9 | Targets iDRACs, which the C6220's BMC is not; no Supermicro |
+| [modern-idrac-client](https://github.com/the-curve-consulting/modern-idrac-client) | Go client and console for Dell iDRAC6/7/8/9 | iDRACs only; its virtual media and power control need Redfish; no Supermicro |
 | [idrac-6-rs](https://github.com/SeineEloquenz/idrac-6-rs) | Java-free iDRAC6 console via a VNC bridge | iDRAC6 only; no virtual media or power control |
 | [idrac-kvmclient](https://github.com/Informatic/idrac-kvmclient) | Python iDRAC KVM client with a VNC proxy | iDRAC only; virtual media listed as missing |
 | [noVNC ATEN fork](https://github.com/kelleyk/noVNC) | noVNC with ATEN iKVM support | Video and input only; last updated in 2017 |

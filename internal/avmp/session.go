@@ -10,13 +10,16 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/vmedia"
 )
 
 const (
-	heartbeatInterval  = 10 * time.Second // the vendor client's idle heartbeat
+	heartbeatInterval = 10 * time.Second // the vendor client's idle heartbeat
+	// heartbeatAnswerGap is the least time between heartbeats sent in answer to the BMC's.
+	heartbeatAnswerGap = 5 * time.Second
 	setupTimeout       = 30 * time.Second // login and drive info (the vendor's LoginTimeout)
 	driveWaitTimeout   = 90 * time.Second // for the BMC to free a drive after a previous session
 	driveRetryInterval = 3 * time.Second
@@ -35,8 +38,9 @@ type Session struct {
 	driveWait      time.Duration
 	driveRetry     time.Duration
 
-	writeMu sync.Mutex // one packet at a time on the wire
-	mapMu   sync.Mutex // one Map at a time: they share the drive-info replies
+	writeMu       sync.Mutex   // one packet at a time on the wire
+	lastHeartbeat atomic.Int64 // UnixNano of the last heartbeat we sent
+	mapMu         sync.Mutex   // one Map at a time: they share the drive-info replies
 
 	mu        sync.Mutex
 	drives    map[uint16]*vmedia.Drive
@@ -206,6 +210,12 @@ func (s *Session) dispatch(m message) error {
 		}
 	case typeDisconnect:
 		return s.disconnected(m.body)
+	case typeHeartbeat, typeBMCHeartbeat:
+		// iDRAC8's client answers heartbeats, and the BMC ends a session that goes quiet. At most
+		// one answer per heartbeatAnswerGap, so a BMC that answers ours cannot start a ping-pong.
+		if time.Since(time.Unix(0, s.lastHeartbeat.Load())) >= heartbeatAnswerGap {
+			return s.sendHeartbeat()
+		}
 	}
 	return nil
 }
@@ -239,7 +249,7 @@ func (s *Session) heartbeats(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := s.write(heartbeat()); err != nil {
+			if err := s.sendHeartbeat(); err != nil {
 				return // the run loop sees the broken connection
 			}
 		}
@@ -249,6 +259,11 @@ func (s *Session) heartbeats(ctx context.Context) {
 // USBReset reconnects the BMC's virtual mass-storage device on the host; mapped drives stay
 // mapped. The BMC does not reply.
 func (s *Session) USBReset() error { return s.write(usbReset()) }
+
+func (s *Session) sendHeartbeat() error {
+	s.lastHeartbeat.Store(time.Now().UnixNano())
+	return s.write(heartbeat())
+}
 
 func (s *Session) write(b []byte) error { return s.writeWithin(b, writeTimeout) }
 
@@ -270,7 +285,8 @@ func readMessage(r io.Reader) (message, error) {
 	if _, err := io.ReadFull(r, hdr); err != nil {
 		return message{}, err
 	}
-	if string(hdr[:4]) != "AVMP" {
+	// iDRAC8 also frames some packets (heartbeats among them) with "APCP"; the layout is the same.
+	if magic := string(hdr[:4]); magic != "AVMP" && magic != "APCP" {
 		return message{}, fmt.Errorf("not an AVMP packet (% x)", hdr[:4])
 	}
 	n := binary.BigEndian.Uint32(hdr[4:8])

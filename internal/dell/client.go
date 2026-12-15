@@ -44,8 +44,11 @@ type Client struct {
 	HTTPClient *http.Client
 	ST1Token   string
 	ST2Token   string
-	SessionMu  sync.Mutex
-	IsLoggedIn bool
+	// tokensFromLoginReply is set when the login reply's forwardUrl carried ST1/ST2, as on iDRAC7/8.
+	// Those boards also want ST1 inside the viewer.jnlp parentheses rather than in its query.
+	tokensFromLoginReply bool
+	SessionMu            sync.Mutex
+	IsLoggedIn           bool
 
 	// JNLP KVM credentials
 	UserTokenStr string
@@ -59,6 +62,7 @@ type Client struct {
 	ClientRandom          uint32
 	ApplianceSessionToken uint32
 	AckCount              uint32
+	lastDVCPacketID       uint16 // video loop only; 0 until the first DVC packet of a connection
 	heartbeatStop         chan struct{}
 	ConnMu                sync.Mutex // guards CtrlConn, VideoConn and heartbeatStop
 	ctrlWriteMu           sync.Mutex // serialises writes on CtrlConn
@@ -112,6 +116,7 @@ func (c *Client) Reconnect() error {
 
 	// Wait briefly to allow BMC socket cleanup
 	time.Sleep(reconnectSettle)
+	c.lastDVCPacketID = 0 // a new connection confirms its colour mode again
 
 	// One-time KVM tokens are single use; get fresh ones, logging in again if the web session expired.
 	if err := c.RefreshKVMTokens(); err != nil {
