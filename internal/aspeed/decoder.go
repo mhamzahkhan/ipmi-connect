@@ -20,6 +20,8 @@ type Header struct {
 	LumaSelector    byte // quantisation table for Y
 	ChromaSelector  byte // quantisation table for Cb/Cr
 	AdvanceSelector byte // tables for second-pass ("advance") blocks
+	ChromaUsesLuma  bool // use the luma table for chroma in both passes
+	AMI             bool // studio-range colour and a frame-local VQ palette
 }
 
 // ErrShortBitstream reports a bitstream too short to hold the two initial 32-bit words.
@@ -85,6 +87,7 @@ type Decoder struct {
 
 	first                       bool
 	luma, chroma, advance       byte
+	chromaUsesLuma, ami         bool
 	mode420                     byte
 	src                         []byte
 	index                       int // next 32-bit word to load
@@ -98,11 +101,10 @@ type Decoder struct {
 // NewDecoder returns a decoder with the reference's initial state.
 func NewDecoder() *Decoder {
 	d := &Decoder{
-		first:   true,
-		vqIndex: [4]uint8{0, 1, 2, 3},
-		vqColor: [4]uint32{0x008080, 0xFF8080, 0x808080, 0xC08080},
-		yuv:     make([]byte, yuvBufferCapacity),
+		first: true,
+		yuv:   make([]byte, yuvBufferCapacity),
 	}
+	d.resetPalette()
 	d.htDC[0] = buildHuffmanTable(dcLuminanceSource)
 	d.htAC[0] = buildHuffmanTable(acLuminanceSource)
 	d.htDC[1] = buildHuffmanTable(dcChrominanceSource)
@@ -132,13 +134,23 @@ func (d *Decoder) Decode(h Header, bitstream []byte) error {
 	if h.Width < 0 || h.Height < 0 || h.Width > MaxWidth || h.Height > MaxHeight {
 		return ErrFrameTooLarge
 	}
-	if d.first || d.luma != h.LumaSelector || d.chroma != h.ChromaSelector || d.advance != h.AdvanceSelector {
+	if d.first || d.luma != h.LumaSelector || d.chroma != h.ChromaSelector || d.advance != h.AdvanceSelector ||
+		d.chromaUsesLuma != h.ChromaUsesLuma {
 		d.luma, d.chroma, d.advance = h.LumaSelector, h.ChromaSelector, h.AdvanceSelector
+		d.chromaUsesLuma = h.ChromaUsesLuma
+		chromaTables := &chromaQuantTables
+		if h.ChromaUsesLuma {
+			chromaTables = &lumaQuantTables
+		}
 		d.qt[0] = quantTable(&lumaQuantTables, d.luma)
-		d.qt[1] = quantTable(&chromaQuantTables, d.chroma)
+		d.qt[1] = quantTable(chromaTables, d.chroma)
 		d.qt[2] = quantTable(&lumaQuantTables, d.advance)
-		d.qt[3] = quantTable(&chromaQuantTables, d.advance)
+		d.qt[3] = quantTable(chromaTables, d.advance)
 		d.first = false
+	}
+	d.ami = h.AMI
+	if d.ami {
+		d.resetPalette()
 	}
 	d.mode420 = h.Mode420
 
@@ -155,6 +167,9 @@ func (d *Decoder) Decode(h Header, bitstream []byte) error {
 
 	if !d.ReferenceSemantics && (h.Width != d.width || h.Height != d.height) {
 		d.out = nil
+		if d.ami {
+			clear(d.yuv)
+		}
 	}
 	d.width, d.height = h.Width, h.Height
 	div := 8
@@ -173,6 +188,11 @@ func (d *Decoder) Decode(h Header, bitstream []byte) error {
 	}
 	d.decodeBuffer(len(bitstream))
 	return nil
+}
+
+func (d *Decoder) resetPalette() {
+	d.vqIndex = [4]uint8{0, 1, 2, 3}
+	d.vqColor = [4]uint32{0x008080, 0xff8080, 0x808080, 0xc08080}
 }
 
 // quantTable returns the table for a selector; selectors above 15 match the reference's empty
@@ -355,6 +375,17 @@ func (d *Decoder) decompressVQ(bitMapBits int) {
 			d.skipBits(bitMapBits)
 		}
 	}
+	if d.ami && d.mode420 == 1 {
+		// The palette bitmap represents 8×8 colour samples over a 16×16 tile.
+		x, y := d.mbx*16, d.mby*16
+		for row := 0; row < min(16, d.height-y); row++ {
+			for col := 0; col < min(16, d.width-x); col++ {
+				m := (row/2)*8 + col/2
+				d.putRGB(((y+row)*d.width+x+col)*4, float64(d.block[m]), float64(d.block[m+64]), float64(d.block[m+128]))
+			}
+		}
+		return
+	}
 	d.convertYUVToRGB()
 }
 
@@ -532,6 +563,20 @@ func clampJS(v float64) float64 {
 
 // putRGB writes one pixel, dropping out-of-range bytes as a JS typed array does.
 func (d *Decoder) putRGB(n int, y, cb, cr float64) {
+	if d.ami {
+		y = math.Round(1.164 * (y - 16))
+		cb, cr = cb-128, cr-128
+		px := [4]byte{
+			clampByte(y + math.Floor(1.597656*cr+0.5)),
+			clampByte(y + math.Floor(-0.390625*cb+0.5) + math.Floor(-0.8125*cr+0.5)),
+			clampByte(y + math.Floor(2.015625*cb+0.5)),
+			0xff,
+		}
+		if n >= 0 && n <= len(d.out)-4 {
+			copy(d.out[n:], px[:])
+		}
+		return
+	}
 	px := [4]byte{
 		clampByte(y + 1.402*(cr-128)),
 		clampByte(y - 0.3441363*(cb-128) - (0.71413636 * (cr - 128))),
@@ -586,17 +631,20 @@ func (d *Decoder) convertYUVToRGB() {
 		return
 	}
 
-	// 4:2:0: four 8x8 luma blocks and one 8x8 block each of Cb and Cr cover 16x16 pixels. Rows
-	// are written at full width without clipping, as in the reference.
+	// 4:2:0: four 8x8 luma blocks and one 8x8 block each of Cb and Cr cover 16x16 pixels.
 	pos := d.mby*16*w + d.mbx*16
 	rows := 16
 	if d.height == 608 && d.mby == 37 { // 800x600 support in the reference
 		rows = 8
 	}
-	idx := 0
+	cols := 16 // the ASPEED reference writes complete rows
+	if d.ami {
+		rows = min(rows, d.height-d.mby*16)
+		cols = min(cols, w-d.mbx*16)
+	}
 	for j := 0; j < rows; j++ {
-		n := pos * 4
-		for i := 0; i < 16; i++ {
+		n, idx := pos*4, j*16
+		for i := 0; i < cols; i++ {
 			m := int(yuv420Chroma[idx])
 			y := d.block[int(yuv420Block[idx])*64+int(yuv420Index[idx])]
 			d.putRGB(n, float64(y), float64(d.block[256+m]), float64(d.block[320+m]))

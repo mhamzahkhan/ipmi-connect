@@ -119,6 +119,7 @@ import { setupView } from '/view.js';
 
       serverTarget.textContent = data.host || '127.0.0.1';
       vendorBadge.textContent = (data.target_type || 'IPMI').toUpperCase();
+      document.getElementById('btnUsbReset').hidden = data.usb_reset_unsupported === true;
       // The server decodes the stream, so it reports the BMC's frame rate; the browser only sees
       // changes.
       statFPS.textContent = `FPS: ${data.fps || 0}`;

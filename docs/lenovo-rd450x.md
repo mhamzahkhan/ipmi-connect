@@ -1,0 +1,64 @@
+# Lenovo RD450X (AMI MegaRAC)
+
+The RD450X uses IVTP for console video and HID input, and IUSB for virtual
+media. `--type ami` selects it explicitly. Auto-detection checks TCP 7582 before
+Dell's TCP 7578; a plaintext-only AMI KVM needs explicit selection.
+
+| Endpoint | Default (TLS) | Explicit plaintext |
+| :--- | ---: | ---: |
+| BMC web UI | 443 (or the web port in `<host>:<port>`) | — |
+| IVTP KVM | 7582 | 7578 (`--ami-kvm-plain`) |
+| IUSB CD/DVD | 5124 | 5120 (`--ami-vmedia-plain`) |
+| IUSB floppy | 5126 | 5122 (`--ami-vmedia-plain`) |
+| IUSB removable disk | 5127 | 5123 (`--ami-vmedia-plain`) |
+
+All TLS endpoints use ipmi-connect's certificate policy. The plaintext flags
+operate independently, do not change HTTPS, and do not provide a fallback on
+TLS failure. The firmware in the working RD450X reference used TLS for IVTP
+and plaintext for IUSB.
+
+## Web session and console
+
+The client posts form credentials to `/rpc/WEBSES/create.asp`, then fetches
+`/Java/jviewer.jnlp` with the returned `SessionCookie`. The launch request
+allocates a video session; its `-kvmtoken` is used on both IVTP and IUSB.
+The client does not execute or download the viewer. Closing the console
+closes media sockets and logs out at `/rpc/WEBSES/logout.asp`.
+
+An IVTP message starts with an eight-byte little-endian header: 16-bit opcode,
+32-bit payload length and 16-bit status. The server sends session acceptance
+(23), the client replies with connection complete (58) and then validate (18).
+After a successful validation reply (19), the client sends resume (6).
+Keepalive is opcode 57; a video refresh request is opcode 5.
+
+Video messages (25) begin with a little-endian 16-bit fragment number.
+The low 15 bits are sequential from zero and the high bit marks the last
+fragment. The complete frame starts with an 86-byte header. Destination
+geometry is at offsets 13 and 15, with the chroma mode at 55 and compressed
+size at 69. The ASPEED decoder holds the image across frame updates. IVTP HID
+messages (1) wrap USB keyboard reports or absolute mouse reports in IUSB. The
+pointer is scaled to 0–32767 using the current frame dimensions.
+
+## Virtual media
+
+The existing image manager uses one IUSB connection per mapped drive. Each
+starts with a type-5 IUSB header and a token authentication payload (`0xf2`);
+the BMC acknowledges with `0xf1` and success status 1. The dedicated port
+determines the drive type even for floppy and removable disks.
+
+IUSB has a 32-byte header; the length at offset 12 counts payload bytes. The
+mass-storage command starts at payload offset 9. Replies echo the command
+envelope and packet instance and sequence, then append any data-in bytes.
+Both payload offsets 0 and 25 contain the length of the appended data; the
+BMC uses offset 25 for delivery to the host. A transfer is limited to 128 KiB.
+WRITE data is taken from the end of the request and is never echoed. It can
+modify only addressed sectors of a writable IMG. ISO media is always
+read-only. A guest eject is acknowledged before the drive socket is closed;
+the browser's eject action closes its socket directly.
+
+## Verification
+
+This integration was exercised against in-process HTTPS, IVTP and IUSB peers
+and synthetic ASPEED video. It has not been exercised on an RD450X BMC.
+Chassis power support is pending; media USB reset and separately encrypted
+AMI video payloads are unsupported.

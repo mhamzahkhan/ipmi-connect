@@ -1,5 +1,5 @@
 // Command ipmi-connect is a browser-based replacement for the Java Web Start
-// KVM consoles shipped with legacy Dell (Avocent) and Supermicro (ATEN) BMCs.
+// KVM consoles shipped with legacy Dell (Avocent), Supermicro (ATEN) and Lenovo RD450X (AMI) BMCs.
 package main
 
 import (
@@ -72,12 +72,12 @@ func main() {
 		log.Fatalf("Error reading password: %v", err)
 	}
 
-	targetType := bmc.TargetType(strings.ToLower(opts.Type))
-	if targetType == bmc.TargetAuto {
+	targetType := selectVendor(opts.Type, func() bmc.TargetType {
 		log.Printf("[Probe] Detecting BMC vendor for %s...", opts.Host)
-		targetType = detectVendor(opts.Host, tlsPolicy)
+		targetType := detectVendor(opts.Host, tlsPolicy)
 		log.Printf("[Probe] Target identified as: %s", strings.ToUpper(string(targetType)))
-	}
+		return targetType
+	})
 
 	server := web.NewServer(opts.WebPort, bmc.SessionState{
 		Host:         opts.Host,
@@ -98,6 +98,14 @@ func main() {
 		logout = runDell(ctx, server, opts.Host, user, password, tlsPolicy, opts.AllowInsecureChannels)
 	case bmc.TargetSupermicro:
 		logout = runSupermicro(ctx, server, opts.Host, user, password, tlsPolicy)
+	case bmc.TargetAMI:
+		logout, err = runAMI(ctx, server, opts, user, password, tlsPolicy)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Fatalf("[AMI] %v", err)
+		}
 	default:
 		log.Fatalf("Unknown or unsupported target type: %s", targetType)
 	}
@@ -111,4 +119,12 @@ func main() {
 	if err := server.Run(ctx, !opts.NoBrowser); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("Server error: %v", err)
 	}
+}
+
+func selectVendor(requested string, detect func() bmc.TargetType) bmc.TargetType {
+	target := bmc.TargetType(strings.ToLower(requested))
+	if target == bmc.TargetAuto {
+		return detect()
+	}
+	return target
 }

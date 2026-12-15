@@ -1,6 +1,6 @@
 # ipmi-connect
 
-A browser console for old Dell (Avocent, iDRAC7 and iDRAC8) and Supermicro (ATEN) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab.
+A browser console for old Dell (Avocent, iDRAC7 and iDRAC8), Supermicro (ATEN) and Lenovo RD450X (AMI MegaRAC) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab on supported boards.
 
 ![The ipmi-connect console showing a Linux host with a virtual CD attached](docs/images/console.png)
 
@@ -39,6 +39,8 @@ It has been tested on the three boards I own. Other BMCs running the same firmwa
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
+**Lenovo RD450X (AMI MegaRAC).** KVM, including keyboard, mouse and macros, and IUSB virtual media (read-only ISO, read-only or writable floppy/removable IMG) are implemented. The integration has been tested with local BMC fakes; it has not been verified on live hardware. Chassis power and virtual media USB reset are not implemented yet for this BMC. See [the RD450X notes](docs/lenovo-rd450x.md).
+
 A contributor has also tried these Supermicro boards. Login, live video and the keyboard worked on all of them; the ASPEED board is described in [docs/supermicro-aspeed.md](docs/supermicro-aspeed.md).
 
 | Board | BMC | ATEN firmware | Notes |
@@ -64,7 +66,7 @@ ipmi-connect 192.0.2.30:6443 -u admin           # web UI on a non-default port; 
 
 Or build from a clone with `make build`, which writes `bin/ipmi-connect`.
 
-The console runs at `http://127.0.0.1:8080` (or the next free port). The vendor is detected automatically; force it with `--type dell|supermicro`. Credentials come from flags, then environment variables, then defaults:
+The console runs at `http://127.0.0.1:8080` (or the next free port). The vendor is detected automatically; force it with `--type dell|supermicro|ami`. Credentials come from flags, then environment variables, then defaults:
 
 | | Flag | Environment | Default |
 | :--- | :--- | :--- | :--- |
@@ -72,6 +74,22 @@ The console runs at `http://127.0.0.1:8080` (or the next free port). The vendor 
 | Password | `-p` | `IPMI_CONNECT_PASSWORD` | interactive prompt |
 
 Prefer the environment variable or the prompt over `-p`, because flags are visible in the process list.
+
+### Lenovo RD450X
+
+```bash
+ipmi-connect 192.0.2.40 --type ami -u admin
+ipmi-connect 192.0.2.40 --type ami -u admin --ami-vmedia-plain
+```
+
+AMI uses HTTPS for login and defaults to TLS on KVM and all virtual media sockets. The RD450X firmware used by the reference client offers plaintext virtual media; use `--ami-vmedia-plain` for that configuration. If the KVM socket also offers only plaintext, use `--type ami --ami-kvm-plain`: its port is also used by Dell, so plaintext-only AMI is not auto-detected. These options are independent and TLS failures never trigger a plaintext retry.
+
+| Service | TLS port | Plaintext port |
+| :--- | ---: | ---: |
+| KVM | 7582 | 7578 |
+| Virtual CD | 5124 | 5120 |
+| Virtual floppy | 5126 | 5122 |
+| Virtual removable disk | 5127 | 5123 |
 
 ### First run: trusting the BMC
 
@@ -99,6 +117,7 @@ These BMCs predate modern TLS, so use ipmi-connect on a trusted management netwo
 
 - BMC certificates are pinned on first use (see [First run](#first-run-trusting-the-bmc)), so a different certificate later is refused. The first connection is only as safe as your check of the fingerprint. Many BMCs ship the same factory certificate: every Dell C6220 I've tested presents Avocent's, whose private key is in the firmware, so a pin on it proves less than a pin on a certificate generated per BMC. The TLS is still 1.0 with old ciphers.
 - Supermicro KVM and virtual media are not encrypted on most firmware. The screen and keystrokes travel in plain RFB unless the firmware's "KVM SSL" option is on, in which case the KVM session runs inside TLS (checked against the same pins); virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
+- AMI's plaintext flags expose the affected socket's session token and traffic to the network. By default AMI verifies each service certificate with the same trust policy as HTTPS.
 - The local console listens on 127.0.0.1 only. API and WebSocket requests need a per-run token, obtained through the one-time code in the launch link, and cross-site requests are refused.
 
 ## How it was built
@@ -109,7 +128,7 @@ I used two models and switched between them. I generally prefer Claude Opus 5.5 
 
 Gemini did the reverse engineering, using [REA](https://github.com/morluto/rea) to work out the protocols from the vendors' viewer applets and BMC firmware. Claude did the refining and optimising, and fixed the mistakes Gemini made.
 
-Everything was tested against my own hardware, and the protocol notes are in [docs/](docs/README.md). No vendor code is included; see [NOTICE](NOTICE).
+The hardware verification status is listed above, and the protocol notes are in [docs/](docs/README.md). No vendor code is included; see [NOTICE](NOTICE).
 
 ## Similar projects
 
@@ -159,4 +178,4 @@ PRs are welcome, and you don't need my hardware to send one. Support for other b
 
 Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The ASPEED video decoder in `internal/aspeed/` is ported from Aspeed's reference implementation and stays under the Mozilla Public License 2.0; see [internal/aspeed/LICENSE](internal/aspeed/LICENSE).
 
-ipmi-connect is an independent project, not affiliated with or endorsed by Dell, Vertiv (Avocent), ATEN, Supermicro or ASPEED. Their names are used only to describe compatibility; see [NOTICE](NOTICE) for the trademark details.
+ipmi-connect is an independent project, not affiliated with or endorsed by Dell, Vertiv (Avocent), ATEN, Supermicro, Lenovo, AMI or ASPEED. Their names are used only to describe compatibility; see [NOTICE](NOTICE) for the trademark details.

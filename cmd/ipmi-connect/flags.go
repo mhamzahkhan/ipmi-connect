@@ -12,7 +12,7 @@ type options struct {
 	Host        string
 	User        string // empty means IPMI_CONNECT_USER, else root
 	Password    string // empty means IPMI_CONNECT_PASSWORD, else prompt
-	Type        string // auto, dell or supermicro
+	Type        string // auto, dell, supermicro or ami
 	WebPort     int
 	NoBrowser   bool
 	ShowHelp    bool
@@ -23,6 +23,8 @@ type options struct {
 	AllowLegacyTLS bool
 	// AllowInsecureChannels permits a Dell KVM channel without TLS (--allow-insecure-channels).
 	AllowInsecureChannels bool
+	AMIKVMPlain           bool
+	AMIVMediaPlain        bool
 	// PortIgnored records a --port flag: accepted for compatibility with older launchers, but
 	// BMC ports come from the protocol.
 	PortIgnored bool
@@ -32,18 +34,20 @@ const defaultWebPort = 8080
 
 func printUsage() {
 	fmt.Fprintf(os.Stderr, "Usage: %s <host> [options]\n\n", os.Args[0])
-	fmt.Fprintf(os.Stderr, "Browser KVM console for legacy Dell (Avocent) and Supermicro (ATEN) BMCs.\n\n")
+	fmt.Fprintf(os.Stderr, "Browser KVM console for legacy Dell (Avocent), Supermicro (ATEN) and Lenovo RD450X (AMI) BMCs.\n\n")
 	fmt.Fprintf(os.Stderr, "Options:\n")
 	fmt.Fprintf(os.Stderr, "  -u, --user <username>     BMC username (default: $%s, else root)\n", envUser)
 	fmt.Fprintf(os.Stderr, "  -p, --pass <password>     BMC password (default: $%s, else prompted).\n", envPassword)
 	fmt.Fprintf(os.Stderr, "                            Prefer the env var: flags are visible in the process list.\n")
-	fmt.Fprintf(os.Stderr, "  --type <auto|dell|supermicro>  Force BMC vendor type (default: auto)\n")
+	fmt.Fprintf(os.Stderr, "  --type <auto|dell|supermicro|ami>  Force BMC vendor type (default: auto)\n")
 	fmt.Fprintf(os.Stderr, "  --web-port <port>         Local console UI port (default: 8080)\n")
 	fmt.Fprintf(os.Stderr, "  --no-browser              Do not auto-open the web browser\n")
 	fmt.Fprintf(os.Stderr, "  --trust-fingerprint <sha256>  Trust a BMC certificate with this fingerprint and\n")
 	fmt.Fprintf(os.Stderr, "                            remember it (for unattended runs; repeatable)\n")
 	fmt.Fprintf(os.Stderr, "  --allow-legacy-tls        Allow TLS 1.0/1.1 and old ciphers for this run\n")
 	fmt.Fprintf(os.Stderr, "  --allow-insecure-channels Allow a Dell KVM channel that offers no TLS\n")
+	fmt.Fprintf(os.Stderr, "  --ami-kvm-plain           Use plaintext on the AMI KVM socket\n")
+	fmt.Fprintf(os.Stderr, "  --ami-vmedia-plain        Use plaintext on AMI virtual media sockets\n")
 	fmt.Fprintf(os.Stderr, "  -v, --version             Show version and exit\n")
 	fmt.Fprintf(os.Stderr, "  -h, --help                Show this help message\n\n")
 	fmt.Fprintf(os.Stderr, "Examples:\n")
@@ -84,6 +88,10 @@ func parseArgs(args []string) options {
 			o.AllowLegacyTLS = true
 		case arg == "--allow-insecure-channels" || arg == "-allow-insecure-channels":
 			o.AllowInsecureChannels = true
+		case arg == "--ami-kvm-plain" || arg == "-ami-kvm-plain":
+			o.AMIKVMPlain = true
+		case arg == "--ami-vmedia-plain" || arg == "-ami-vmedia-plain":
+			o.AMIVMediaPlain = true
 		case arg == "--trust-fingerprint" || arg == "-trust-fingerprint":
 			if v, ok := next(&i); ok {
 				o.TrustFingerprints = append(o.TrustFingerprints, v)
