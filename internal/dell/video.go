@@ -5,13 +5,18 @@ import (
 	"fmt"
 	"sync/atomic"
 	"time"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/dvc"
 )
 
-// VideoPacket is one video frame packet: an ASPEED bitstream that updates the whole frame.
+// VideoPacket is one video frame packet: an ASPEED bitstream that updates the whole frame
+// (C6220), or, when DVC is set, one packet of a DVC frame (iDRAC7/8).
 //
-// Field meanings follow the C6220's own viewer: the bitstream always describes the full Width x Height frame, drawn at
-// the origin; bytes 1-3 carry the hardware cursor position, not a tile offset.
+// ASPEED field meanings follow the C6220's own viewer: the bitstream always describes the full Width x Height frame,
+// drawn at the origin; bytes 1-3 carry the hardware cursor position, not a tile offset. A DVC packet only fills
+// Width, Height, Flags (dvc.FlagStartOfFrame, dvc.FlagEndOfFrame) and Bitstream (its command bytes).
 type VideoPacket struct {
+	DVC            dvc.Mode // 0 for ASPEED
 	CursorX        uint16
 	CursorY        uint16
 	Width          uint16
@@ -53,16 +58,43 @@ func (c *Client) ReadVideoPacketWithTimeout(timeout time.Duration) (*VideoPacket
 	if err != nil {
 		return nil, err
 	}
-	if pkt.ID != pktVideoFrame {
+	mode, isDVC := dvc.ModeForPacket(pkt.ID)
+	if pkt.ID != pktVideoFrame && !isDVC {
 		return nil, nil
 	}
 
 	if err := c.ackVideoPacket(); err != nil {
-		// Without ACKs the BMC stops streaming; surface it so the caller reconnects. Not wrapped,
-		// so a write timeout is not mistaken for an idle read timeout.
+		// Without ACKs the BMC stops streaming (iDRAC8 closes the socket within ~30s); surface it
+		// so the caller reconnects. Not wrapped, so a write timeout is not mistaken for an idle
+		// read timeout.
 		return nil, fmt.Errorf("video ACK failed: %v", err)
 	}
-	return parseVideoFrame(pkt.Payload), nil
+	if !isDVC {
+		return parseVideoFrame(pkt.Payload), nil
+	}
+
+	if pkt.ID != c.lastDVCPacketID {
+		c.lastDVCPacketID = pkt.ID
+		if err := c.writeControl(beefPacket(pktSetDVCColorDepth, [8]byte{1})); err != nil {
+			return nil, fmt.Errorf("DVC colour mode confirmation failed: %v", err)
+		}
+	}
+	return parseDVCPacket(mode, pkt.Payload), nil
+}
+
+// parseDVCPacket reads a DVC payload: a DEADBEEF marker, height and width (big-endian u16),
+// flags, three reserved bytes, then the command bytes. It returns nil for a short payload.
+func parseDVCPacket(mode dvc.Mode, p []byte) *VideoPacket {
+	if len(p) < videoFrameHeaderLen {
+		return nil
+	}
+	return &VideoPacket{
+		DVC:       mode,
+		Height:    binary.BigEndian.Uint16(p[4:6]),
+		Width:     binary.BigEndian.Uint16(p[6:8]),
+		Flags:     p[8],
+		Bitstream: p[videoFrameHeaderLen:],
+	}
 }
 
 // ackVideoPacket acknowledges one ib packet. Payload byte 0 is a batch count, always 1; a rolling

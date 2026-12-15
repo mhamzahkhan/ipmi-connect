@@ -143,6 +143,39 @@ When framing packets over TCP/TLS (`BEEF` / `0xDEADBEEF` headers):
 - **Power State Polling (`POST /data?ST1=<token>&get=pwState,`)**:
   - Returns `<root><pwState>1</pwState><status>ok</status></root>`. Mandatory trailing comma on `pwState,`.
 
+### 1.13 iDRAC7/8 differences (tested on a PowerEdge R230, iDRAC8 firmware 2.86)
+
+iDRAC7/8 speak the same APCP as the C6220, with these differences.
+
+**Detection.** `GET /cgi-bin/discover` needs no login and answers `<ENDPOINTTYPE>iDRAC8</ENDPOINTTYPE>` (or `iDRAC7`). The KVM runs on port 5900, which on its own would look like ATEN.
+
+**Web session.** `POST /data/login` returns the tokens in its reply, `<forwardUrl>index.html?ST1=<hex>,ST2=<hex></forwardUrl>`, and `index.html` no longer carries them. `viewer.jnlp` wants ST1 inside the parentheses, after a window title: `GET /viewer.jnlp(<host>@0@<title>@<epoch_ms>@ST1=<st1>)`. The C6220's form (`viewer.jnlp(<host>@0@<epoch_ms>)?ST1=<st1>`) returns a JNLP without credentials. The JNLP names `kmport=5900` and `vport=5900`; both sockets go to `kmport`. The APCP 2.34 greeting and 217-byte login are accepted. Power control (section 1.12) works unchanged.
+
+**Video: DVC instead of ASPEED.** Video packets are IDs 129, 130, 131 and 138 (also 0x8601, 0x8602, 0x8603, 0x860A), Avocent's DVC run-length codec. Every one must be acknowledged with the Video ACK (section 1.6), or the BMC closes the video socket after about 20 to 30 seconds. The first DVC packet, and any change of packet ID, is answered on the control channel with `SetDVCColorDepth` (ID 1027 / `0x0403`, payload `[1, 0, 0, 0, 0, 0, 0, 0]`).
+
+| ID | Colour mode | Literal pixel |
+| :--- | :--- | :--- |
+| 129 | 15-bit RGB | 2 bytes: `0RRRRRGG GGGBBBBB` after the marker bit; each channel shifted left 3 |
+| 130 | 7-bit fixed palette | 1 byte: palette index |
+| 131 | 7-bit grey | 1 byte: grey level shifted left 1 |
+| 138 | 23-bit RGB (8/8/7) | 3 bytes; blue shifted left 1 |
+
+The R230 sends 129 (15-bit) by default.
+
+Payload header (12 bytes): `DE AD BE EF` marker, height (u16 BE), width (u16 BE), flags, three zero bytes. Flag bit 0 starts a frame (cursor to pixel 0), bit 1 ends it, and bit 2 appears on frames that repaint every pixel. A large frame spans several packets (`05, 04, ..., 06`). A small update fits in one (`03`, or `07` for a full repaint).
+
+The command bytes drive one cursor across the picture, row by row, with no row breaks. Commands may span packets within a frame:
+
+| Byte | Command |
+| :--- | :--- |
+| `000nnnnn` | No change: skip *run* pixels (they keep the previous frame) |
+| `001nnnnn` | Repeat left: fill *run* pixels with the pixel left of the cursor (alpha-0 black at pixel 0) |
+| `010nnnnn` | Copy above: copy *run* pixels from one row up, one pixel at a time and forwards, so runs longer than a row repeat it. On the first row it does nothing. |
+| `011cbbbb` | Two-colour series: A is the pixel left of the cursor, B is the nearest earlier pixel that differs from A. Draw 4 pixels from `bbbb`, most significant first (1 = B). While `c` is set, each following byte draws 7 more from its low 7 bits, and its bit 7 says another follows. |
+| `1vvvvvvv` | Literal pixel (table above) |
+
+A *run* is the command's low 5 bits, extended by up to four following bytes that carry the same top three bits, 5 bits each, least significant first. In the two 7-bit modes every run has 2 added.
+
 ---
 
 ## 2. Supermicro ATEN iKVM (modified RFB, port 5900)

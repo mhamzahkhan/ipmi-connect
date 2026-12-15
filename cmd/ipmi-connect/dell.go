@@ -11,6 +11,7 @@ import (
 	"github.com/mhamzahkhan/ipmi-connect/internal/aspeed"
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 	"github.com/mhamzahkhan/ipmi-connect/internal/dell"
+	"github.com/mhamzahkhan/ipmi-connect/internal/dvc"
 	"github.com/mhamzahkhan/ipmi-connect/internal/web"
 )
 
@@ -110,13 +111,14 @@ func setPower(server *web.Server, client *dell.Client) {
 
 // streamDellVideo reassembles ASPEED frames from video packets and forwards them to the browser.
 func streamDellVideo(ctx context.Context, srv *web.Server, client *dell.Client) {
-	log.Printf("[Dell] Starting live Aspeed video streaming loop...")
+	log.Printf("[Dell] Starting live video streaming loop...")
 
 	var frames frameAssembler
 	var width, height uint16
 	lastPktTime := time.Now()
 	seenSelectors := map[[2]byte]bool{}
 	decoder := aspeed.NewDecoder()
+	dvcDecoder := dvc.NewDecoder() // iDRAC7/8 send DVC instead of ASPEED
 	decoded, fpsStart := 0, time.Now()
 
 	// send decodes a whole frame into the picture and hands it to the browsers. Every frame covers
@@ -188,6 +190,10 @@ func streamDellVideo(ctx context.Context, srv *web.Server, client *dell.Client) 
 		}
 		lastPktTime = time.Now()
 
+		if pkt.DVC != 0 {
+			sendDVC(srv, dvcDecoder, pkt, &decoded)
+			continue
+		}
 		if pkt.Flags&1 != 0 {
 			if pkt.Width != width || pkt.Height != height {
 				width, height = pkt.Width, pkt.Height
@@ -199,6 +205,24 @@ func streamDellVideo(ctx context.Context, srv *web.Server, client *dell.Client) 
 			}
 		}
 		send(frames.add(pkt))
+	}
+}
+
+// sendDVC feeds one DVC packet to the decoder, which buffers a frame across packets, and hands
+// each finished frame to the browsers.
+func sendDVC(srv *web.Server, decoder *dvc.Decoder, pkt *dell.VideoPacket, decoded *int) {
+	w, h := int(pkt.Width), int(pkt.Height)
+	if oldW, oldH := decoder.Size(); w != oldW || h != oldH {
+		log.Printf("[Dell] Host video mode is %dx%d (DVC)", w, h)
+	}
+	done, err := decoder.Add(pkt.DVC, w, h, pkt.Flags, pkt.Bitstream)
+	if err != nil {
+		log.Printf("[Dell] Dropping undecodable DVC frame: %v", err)
+		return
+	}
+	if done {
+		*decoded++
+		srv.UpdateScreen(w, h, decoder.Frame())
 	}
 }
 

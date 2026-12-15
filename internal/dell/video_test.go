@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/dvc"
 )
 
 func TestReadVideoPacket_ValidIB(t *testing.T) {
@@ -170,5 +173,45 @@ func TestReadVideoPacketReportsFailedAck(t *testing.T) {
 	}
 	if isTimeout(err) {
 		t.Errorf("ACK failure must not look like an idle timeout: %v", err)
+	}
+}
+
+// A DVC packet (iDRAC7/8) is parsed with its own header, ACKed on the video channel like an
+// ASPEED frame, and the first one of a colour mode confirms the mode on the control channel.
+func TestReadVideoPacketDVC(t *testing.T) {
+	videoServer, videoClient := net.Pipe()
+	ctrlServer, ctrlClient := net.Pipe()
+	defer videoServer.Close()
+	defer ctrlServer.Close()
+	c := &Client{VideoConn: videoClient, CtrlConn: ctrlClient}
+
+	payload := []byte{0xDE, 0xAD, 0xBE, 0xEF, 0x03, 0x00, 0x04, 0x00, 0x05, 0, 0, 0, 0x00, 0x00, 0x00, 0x18}
+	acks, colourDepth := make(chan []byte, 1), make(chan []byte, 1)
+	go func() {
+		_, _ = videoServer.Write(longPacket(129, payload))
+		b := make([]byte, 16)
+		_, _ = io.ReadFull(videoServer, b)
+		acks <- b
+	}()
+	go func() {
+		b := make([]byte, 16)
+		_, _ = io.ReadFull(ctrlServer, b)
+		colourDepth <- b
+	}()
+
+	pkt, err := c.ReadVideoPacketWithTimeout(time.Second)
+
+	if err != nil || pkt == nil {
+		t.Fatalf("ReadVideoPacketWithTimeout = %v, %v", pkt, err)
+	}
+	want := &VideoPacket{Width: 1024, Height: 768, Flags: 0x05, DVC: dvc.ModeRGB15, Bitstream: []byte{0, 0, 0, 0x18}}
+	if !reflect.DeepEqual(pkt, want) {
+		t.Errorf("pkt = %+v, want %+v", pkt, want)
+	}
+	if got, want := <-acks, beefPacket(pktVideoAck, [8]byte{1}); !bytes.Equal(got, want) {
+		t.Errorf("ack = % x, want % x", got, want)
+	}
+	if got, want := <-colourDepth, beefPacket(pktSetDVCColorDepth, [8]byte{1}); !bytes.Equal(got, want) {
+		t.Errorf("colour depth = % x, want % x", got, want)
 	}
 }
