@@ -300,8 +300,7 @@ func FuzzIVTP(f *testing.F) {
 	f.Add(powerPacket(34, 0, []byte{1}))
 	f.Add(powerPacket(36, 0xffff, []byte{0, 1}))
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		var c Client
-		frame, err := readFrame(bytes.NewReader(raw), c.recordPowerStatus)
+		frame, err := readFrame(bytes.NewReader(raw))
 		if err == nil && (len(frame) == 0 || len(frame) > maxFrameBytes) {
 			t.Fatalf("invalid frame size %d", len(frame))
 		}

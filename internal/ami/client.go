@@ -11,7 +11,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
@@ -49,7 +48,6 @@ type Client struct {
 	sequence  uint32
 	width     int
 	height    int
-	power     atomic.Uint32 // zero if unknown, otherwise the IVTP status plus one
 }
 
 var _ bmc.Console = (*Client)(nil)
@@ -173,7 +171,6 @@ func (c *Client) keepAlive() {
 	stop := context.AfterFunc(c.ctx, func() { _ = bmc.CloseChannel(c.net) })
 	defer func() {
 		stop()
-		c.cancel()
 		_ = bmc.CloseChannel(c.net)
 	}()
 	ticker := time.NewTicker(keepAliveAt)
@@ -194,15 +191,9 @@ func (c *Client) keepAlive() {
 func (c *Client) ReadFrame() ([]byte, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	if err := c.ctx.Err(); err != nil {
-		return nil, err
-	}
-	frame, err := readFrame(c.reader, c.recordPowerStatus)
+	frame, err := readFrame(c.reader)
 	if ctxErr := c.ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
-	}
-	if err != nil {
-		c.cancel()
 	}
 	return frame, err
 }
@@ -215,6 +206,9 @@ func (c *Client) send(op uint16, body []byte) error {
 
 // write sends one packet with writeMu held.
 func (c *Client) write(op, status uint16, body []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
 	frame := make([]byte, 8, 8+len(body))
 	binary.LittleEndian.PutUint16(frame, op)
 	binary.LittleEndian.PutUint32(frame[2:], uint32(len(body)))
@@ -224,8 +218,14 @@ func (c *Client) write(op, status uint16, body []byte) error {
 		return err
 	}
 	n, err := c.net.Write(frame)
-	if err == nil && n != len(frame) {
-		err = io.ErrShortWrite
+	if n != len(frame) {
+		// Once a write starts, an incomplete packet can desynchronize IVTP.
+		// TLS can expose zero payload bytes written after a partial record.
+		c.cancel()
+		_ = bmc.CloseChannel(c.net)
+		if err == nil {
+			err = io.ErrShortWrite
+		}
 	}
 	return err
 }

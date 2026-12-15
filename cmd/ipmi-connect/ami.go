@@ -13,9 +13,7 @@ import (
 )
 
 type amiConsole struct {
-	// AMI polls its session cache continuously, so it does not need the
-	// web server's additional PowerReader polling after dispatch.
-	bmc.Console
+	*ami.Client
 	*vmedia.Manager
 }
 
@@ -43,17 +41,11 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 	srv.State.USBResetUnsupported = true
 	srv.StateMu.Unlock()
 
-	powerDone := make(chan struct{})
-	go func() {
-		defer close(powerDone)
-		pollAMIPower(life, srv, client)
-	}()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		streamAMI(life, srv, client)
 		cancel()
-		<-powerDone
 		media.Close()
 		if err := client.Close(); err != nil {
 			log.Printf("[AMI] %v", err)
@@ -63,29 +55,6 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 		cancel()
 		<-done
 	}, nil
-}
-
-func pollAMIPower(ctx context.Context, srv *web.Server, client bmc.PowerReader) {
-	set := func(state string) {
-		srv.StateMu.Lock()
-		srv.State.PowerState = state
-		srv.StateMu.Unlock()
-	}
-	defer set(bmc.PowerStateUnknown)
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		state, err := client.PowerState()
-		if err != nil {
-			state = bmc.PowerStateUnknown
-		}
-		set(state)
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
 }
 
 func streamAMI(ctx context.Context, srv *web.Server, client *ami.Client) {
