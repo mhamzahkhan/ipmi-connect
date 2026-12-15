@@ -44,8 +44,11 @@ type Client struct {
 	HTTPClient *http.Client
 	ST1Token   string
 	ST2Token   string
-	SessionMu  sync.Mutex
-	IsLoggedIn bool
+	// tokensFromLoginReply is set when the login reply's forwardUrl carried ST1/ST2, as on iDRAC7/8.
+	// Those boards also want ST1 inside the viewer.jnlp parentheses rather than in its query.
+	tokensFromLoginReply bool
+	SessionMu            sync.Mutex
+	IsLoggedIn           bool
 
 	// JNLP KVM credentials
 	UserTokenStr string
