@@ -60,6 +60,7 @@ func FuzzReadMessage(f *testing.F) {
 	f.Add(append(msg(typeVDiskInfo, standardDrives()), msg(typeVDiskRead, readRequest(0, 0, 1, 16))...))
 	f.Add(header(typeVDiskWrite, maxPacket))
 	f.Add(header(typeVDiskWrite, headerLen-1))
+	f.Add(append([]byte("APCP"), 0, 0, 0, 12, 0x84, 0x00, 0, 0)) // iDRAC8 heartbeat
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r := bytes.NewReader(data)
 		for {

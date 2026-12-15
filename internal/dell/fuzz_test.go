@@ -5,6 +5,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/dvc"
 )
 
 // streamConn is a net.Conn that reads a fixed stream and ignores deadlines and writes.
@@ -26,6 +28,8 @@ func FuzzReadPacket(f *testing.F) {
 	f.Add(longPacket(pktVideoFrame, frame(5, 10, 20, 400, 720, 1, 0x32, 1, 2, 3, 4)))
 	f.Add(append(credentialReply("user", "pass"), []byte("BEEF\x00\x01\x00\x04")...))
 	f.Add([]byte("BEEF\x00\x01\xff\xff"))
+	f.Add(longPacket(129, []byte{0xDE, 0xAD, 0xBE, 0xEF, 0x03, 0x00, 0x04, 0x00, 0x05, 0, 0, 0, 0x00, 0x00, 0x00, 0x18}))
+	f.Add(longPacket(138, []byte{0xDE, 0xAD, 0xBE, 0xEF, 0, 0}))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		conn := &streamConn{r: bytes.NewReader(data)}
 		for {
@@ -38,6 +42,11 @@ func FuzzReadPacket(f *testing.F) {
 			}
 			if pkt.ID == pktVideoFrame {
 				checkVideoFrame(t, pkt.Payload)
+			}
+			if mode, ok := dvc.ModeForPacket(pkt.ID); ok {
+				if v := parseDVCPacket(mode, pkt.Payload); v != nil && len(v.Bitstream) != len(pkt.Payload)-videoFrameHeaderLen {
+					t.Fatalf("DVC data is %d bytes of a %d-byte payload", len(v.Bitstream), len(pkt.Payload))
+				}
 			}
 		}
 	})

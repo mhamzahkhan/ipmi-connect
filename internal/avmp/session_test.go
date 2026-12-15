@@ -584,3 +584,40 @@ func TestAnswersBMCHeartbeats(t *testing.T) {
 		})
 	}
 }
+
+// If the BMC answers our heartbeats too, answering each of its own would ping-pong forever:
+// a burst of heartbeats gets one answer.
+func TestHeartbeatAnswersAreRateLimited(t *testing.T) {
+	server, client := net.Pipe()
+	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
+	bmc := &fakeBMC{t: t, conn: server}
+	s := NewSession(client, "user", "pass")
+	s.heartbeatEvery = time.Hour
+	errc := make(chan error, 1)
+	go func() { errc <- s.Open(context.Background()) }()
+	bmc.expect(typeLogin)
+	bmc.send(typeLoginStatus, loginStatus(0))
+	if err := <-errc; err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { go func() { _, _ = io.Copy(io.Discard, server) }(); _ = s.Close() })
+
+	answers := make(chan uint16, 8)
+	go func() {
+		for {
+			hdr := make([]byte, 12)
+			if _, err := io.ReadFull(server, hdr); err != nil {
+				return
+			}
+			answers <- binary.BigEndian.Uint16(hdr[8:10])
+		}
+	}()
+	for range 3 {
+		bmc.send(typeHeartbeat, []byte{0, 0})
+	}
+
+	time.Sleep(300 * time.Millisecond)
+	if n := len(answers); n != 1 {
+		t.Errorf("answered %d heartbeats, want 1", n)
+	}
+}

@@ -21,16 +21,16 @@ const (
 )
 
 // detectVendor guesses the BMC vendor from its open KVM port, then its web server banner,
-// defaulting to Dell. iDRAC7/8 are checked before port 5900, which they share with ATEN.
+// defaulting to Dell. Port 5900 is ATEN's, unless the web server says it is an iDRAC7/8.
 func detectVendor(host string) bmc.TargetType {
 	if portOpen(host, 7578) { // Avocent APCP on the C6220
 		return bmc.TargetDell
 	}
-	if isIDRAC(host) { // Avocent APCP on 5900
-		return bmc.TargetDell
-	}
-	if portOpen(host, 5900) { // ATEN RFB
-		return bmc.TargetSupermicro
+	if portOpen(host, 5900) {
+		if isIDRAC(host) { // Avocent APCP on 5900
+			return bmc.TargetDell
+		}
+		return bmc.TargetSupermicro // ATEN RFB
 	}
 
 	client := bmc.NewLegacyHTTPClient(probeHTTPTimeout)

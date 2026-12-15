@@ -174,6 +174,7 @@ func streamDellVideo(ctx context.Context, srv *web.Server, client *dell.Client) 
 			}
 			log.Printf("[Dell] Video stream interrupted (%v). Attempting automatic reconnection...", err)
 			frames.take() // a partial frame would decode as garbage
+			dvcDecoder.DropPartialFrame()
 			if !reconnectDell(ctx, client) {
 				return
 			}
@@ -212,13 +213,14 @@ func streamDellVideo(ctx context.Context, srv *web.Server, client *dell.Client) 
 // each finished frame to the browsers.
 func sendDVC(srv *web.Server, decoder *dvc.Decoder, pkt *dell.VideoPacket, decoded *int) {
 	w, h := int(pkt.Width), int(pkt.Height)
-	if oldW, oldH := decoder.Size(); w != oldW || h != oldH {
-		log.Printf("[Dell] Host video mode is %dx%d (DVC)", w, h)
-	}
+	oldW, oldH := decoder.Size()
 	done, err := decoder.Add(pkt.DVC, w, h, pkt.Flags, pkt.Bitstream)
 	if err != nil {
 		log.Printf("[Dell] Dropping undecodable DVC frame: %v", err)
 		return
+	}
+	if w != oldW || h != oldH {
+		log.Printf("[Dell] Host video mode is %dx%d (DVC)", w, h)
 	}
 	if done {
 		*decoded++

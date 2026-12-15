@@ -226,3 +226,38 @@ func equalPixels(a, b []uint32) bool {
 	}
 	return true
 }
+
+// After a reconnect the half-received frame must not be finished by the new stream's packets.
+func TestDropPartialFrameDiscardsBufferedBytes(t *testing.T) {
+	d := NewDecoder()
+	if _, err := d.Add(ModeRGB15, 2, 1, FlagStartOfFrame, []byte{0xFC}); err != nil {
+		t.Fatal(err)
+	}
+
+	d.DropPartialFrame()
+	done, err := d.Add(ModeRGB15, 2, 1, FlagEndOfFrame, []byte{0x00, 0x83, 0xE0})
+
+	if err != nil || done {
+		t.Fatalf("Add = %v, %v; want the continuation dropped", done, err)
+	}
+	if want := []uint32{black, black}; !equalPixels(d.pixels, want) {
+		t.Errorf("pixels = %08X, want %08X", d.pixels, want)
+	}
+}
+
+// A frame's bytes are only meaningful in one colour mode; a mode change mid-frame drops it.
+func TestModeChangeMidFrameDropsTheFrame(t *testing.T) {
+	d := NewDecoder()
+	if _, err := d.Add(ModeRGB15, 1, 1, FlagStartOfFrame, []byte{0xFC}); err != nil {
+		t.Fatal(err)
+	}
+
+	done, err := d.Add(ModeRGB23, 1, 1, FlagEndOfFrame, []byte{0x00, 0x00})
+
+	if err != nil || done {
+		t.Fatalf("Add = %v, %v; want the mixed-mode frame dropped", done, err)
+	}
+	if want := []uint32{black}; !equalPixels(d.pixels, want) {
+		t.Errorf("pixels = %08X, want %08X", d.pixels, want)
+	}
+}

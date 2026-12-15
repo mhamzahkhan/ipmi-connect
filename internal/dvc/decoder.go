@@ -73,6 +73,7 @@ type Decoder struct {
 	rgba          []byte
 	pending       []byte // command bytes of the frame being received
 	inFrame       bool   // a start of frame has arrived and its end has not
+	frameMode     Mode   // colour mode of the frame being received
 }
 
 // NewDecoder returns a decoder with no picture yet.
@@ -97,9 +98,13 @@ func (d *Decoder) Add(mode Mode, width, height int, flags byte, data []byte) (fr
 	}
 
 	if flags&FlagStartOfFrame != 0 {
-		d.pending, d.inFrame = d.pending[:0], true
+		d.pending, d.inFrame, d.frameMode = d.pending[:0], true, mode
 	}
 	if !d.inFrame {
+		return false, nil
+	}
+	if mode != d.frameMode { // the buffered bytes would decode out of step in another mode
+		d.DropPartialFrame()
 		return false, nil
 	}
 	if len(d.pending)+len(data) > maxFrameBytes {
@@ -114,6 +119,12 @@ func (d *Decoder) Add(mode Mode, width, height int, flags byte, data []byte) (fr
 	d.decode(mode, d.pending)
 	d.pending, d.inFrame = d.pending[:0], false
 	return true, nil
+}
+
+// DropPartialFrame forgets a frame that has started but not ended, keeping the picture. Call it
+// when the stream breaks (a reconnect), so the next connection's packets do not finish it.
+func (d *Decoder) DropPartialFrame() {
+	d.pending, d.inFrame = d.pending[:0], false
 }
 
 // Frame returns the picture as RGBA (width*height*4 bytes). The slice is reused by the next call.

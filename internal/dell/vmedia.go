@@ -62,7 +62,7 @@ func (c *Client) openVMedia(ctx context.Context) (vmedia.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := c.connectAPCPVersion(c.VPort, channelModeVMedia, 0, 0)
+	conn, err := c.connectAPCPVersion(c.KMPort, channelModeVMedia, 0, 0) // the vendor dials kmport
 	if err != nil {
 		return nil, fmt.Errorf("virtual media channel: %w", err)
 	}
