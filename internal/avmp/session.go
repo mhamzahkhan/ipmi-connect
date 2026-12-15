@@ -206,6 +206,9 @@ func (s *Session) dispatch(m message) error {
 		}
 	case typeDisconnect:
 		return s.disconnected(m.body)
+	case typeHeartbeat, typeBMCHeartbeat:
+		// iDRAC8's client answers every heartbeat; the BMC ends a session that goes quiet.
+		return s.write(heartbeat())
 	}
 	return nil
 }
@@ -270,7 +273,8 @@ func readMessage(r io.Reader) (message, error) {
 	if _, err := io.ReadFull(r, hdr); err != nil {
 		return message{}, err
 	}
-	if string(hdr[:4]) != "AVMP" {
+	// iDRAC8 also frames some packets (heartbeats among them) with "APCP"; the layout is the same.
+	if magic := string(hdr[:4]); magic != "AVMP" && magic != "APCP" {
 		return message{}, fmt.Errorf("not an AVMP packet (% x)", hdr[:4])
 	}
 	n := binary.BigEndian.Uint32(hdr[4:8])

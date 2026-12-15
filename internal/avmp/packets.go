@@ -22,6 +22,7 @@ const (
 	typeLoginStatus    uint16 = 0x8100
 	typeDisconnect     uint16 = 0x8110
 	typeVDiskInfo      uint16 = 0x8200
+	typeBMCHeartbeat   uint16 = 0x8400 // iDRAC8; answered like a 0x0400 heartbeat
 	typeRequestRelease uint16 = 0x8240
 	typeVDiskRead      uint16 = 0x8300
 	typeVDiskWrite     uint16 = 0x8310

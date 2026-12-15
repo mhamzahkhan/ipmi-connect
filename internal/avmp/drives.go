@@ -131,12 +131,22 @@ func (s *Session) pickDrive(body []byte, want Target) (uint16, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var seen []string
+	untyped := 0
 	for i := 0; i < n && 4+4*i+2 <= len(body); i++ {
 		typ, status := Target(body[4+4*i]), body[5+4*i]
 		if _, ours := s.drives[uint16(i)]; typ == want && status == driveIdle && !ours {
 			return uint16(i), nil
 		}
+		if typ == 0 {
+			untyped++
+		}
 		seen = append(seen, fmt.Sprintf("%s status %d", typ, status))
+	}
+	if untyped > 0 && untyped == len(seen) {
+		// iDRAC8 reports drives without a type while its virtual media attach mode is Detached, and
+		// briefly after a session opens in Auto-attach mode.
+		return 0, errors.New("the BMC presents no virtual drives yet; if this persists, set its virtual media to " +
+			"Attached or Auto-attach (iDRAC: Virtual Media > Attach Mode)")
 	}
 	return 0, fmt.Errorf("no free %s drive on the BMC (drives: %s); is another virtual media session open?",
 		want, strings.Join(seen, ", "))
