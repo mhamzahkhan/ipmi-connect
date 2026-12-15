@@ -1,3 +1,16 @@
+## [0.4.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.3.1...v0.4.0) (2026-12-15)
+
+### Features
+
+* support Dell iDRAC7/8 (PowerEdge 12th/13th gen, tested on an R230) ([#19](https://github.com/mhamzahkhan/ipmi-connect/issues/19)) ([9a68c9d](https://github.com/mhamzahkhan/ipmi-connect/commit/9a68c9d3fdebe9381811a4889eb80f1e3c852a6d))
+* verify BMC certificates, asking on first use ([#23](https://github.com/mhamzahkhan/ipmi-connect/issues/23)) ([6690592](https://github.com/mhamzahkhan/ipmi-connect/commit/6690592eefff01a27783b4ef05fb8c94e07583e2))
+
+### Bug Fixes
+
+* build with Go 1.27.5, drop checkout credentials, scan for vulnerabilities, lock the release tooling ([#22](https://github.com/mhamzahkhan/ipmi-connect/issues/22)) ([d386322](https://github.com/mhamzahkhan/ipmi-connect/commit/d386322d5d9afdd74fcabf17bf31efdf92375662))
+* **ui:** secondary button styles, dark selects and a docked type-text panel ([#20](https://github.com/mhamzahkhan/ipmi-connect/issues/20)) ([0748b12](https://github.com/mhamzahkhan/ipmi-connect/commit/0748b12cfb14a8c74815f75ddd121924d70b497c))
+* working Ping stat, capped Dell web reads, no hidden files in disk images ([#21](https://github.com/mhamzahkhan/ipmi-connect/issues/21)) ([f31efb9](https://github.com/mhamzahkhan/ipmi-connect/commit/f31efb990ce379945139ca5140917a65c4e5b112))
+
 ## [0.3.1](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.3.0...v0.3.1) (2026-11-30)
 
 ### Bug Fixes
