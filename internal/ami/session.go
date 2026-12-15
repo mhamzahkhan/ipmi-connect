@@ -30,12 +30,12 @@ var (
 )
 
 type webSession struct {
-	http       *http.Client
-	origin     string
-	cookie     string
-	token      string
-	plainKVM   bool
-	plainMedia bool
+	http                 *http.Client
+	origin               string
+	cookie               string
+	token                string
+	plainKVM             bool
+	plainMediaAdvertised bool
 }
 
 func login(ctx context.Context, o Options) (*webSession, error) {
@@ -83,7 +83,7 @@ func login(ctx context.Context, o Options) (*webSession, error) {
 	}
 	s.token = args.token
 	s.plainKVM = o.AllowInsecureChannels && args.kvm == transportPlain
-	s.plainMedia = o.AllowInsecureChannels && args.media == transportPlain
+	s.plainMediaAdvertised = args.media == transportPlain
 	return s, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/atenvm"
@@ -21,10 +22,11 @@ const (
 )
 
 type Options struct {
-	Host  string
-	TLS   bmc.TLSPolicy
-	Plain bool
-	dial  func(context.Context, string, string) (net.Conn, error)
+	Host                  string
+	TLS                   bmc.TLSPolicy
+	PlainAdvertised       bool
+	AllowInsecureChannels bool
+	dial                  func(context.Context, string, string) (net.Conn, error)
 }
 
 type mapping struct {
@@ -67,6 +69,10 @@ func New(ctx context.Context, opts Options, token string) *Session {
 		close(s.done)
 	}()
 	return s
+}
+
+func (o Options) plaintext() bool {
+	return o.PlainAdvertised && o.AllowInsecureChannels
 }
 
 func drivePort(target vmedia.Target, plain bool) (int, error) {
@@ -119,7 +125,7 @@ func (s *Session) Map(ctx context.Context, image vmedia.Image, o vmedia.MapOptio
 	if err != nil {
 		return 0, err
 	}
-	port, err := drivePort(o.Target, s.opts.Plain)
+	port, err := drivePort(o.Target, s.opts.plaintext())
 	if err != nil {
 		return 0, err
 	}
@@ -150,8 +156,11 @@ func (s *Session) attach(ctx, life context.Context, port int, endpoint string) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	dialer := bmc.ChannelDialer{TLS: s.opts.TLS, Plain: s.opts.Plain, DialContext: s.opts.dial}
+	dialer := bmc.ChannelDialer{TLS: s.opts.TLS, Plain: s.opts.plaintext(), DialContext: s.opts.dial}
 	conn, err := dialer.Dial(setup, s.opts.Host, port, endpoint)
+	if errors.Is(err, syscall.ECONNREFUSED) && s.opts.PlainAdvertised && !s.opts.AllowInsecureChannels {
+		err = fmt.Errorf("%w; the BMC advertises unencrypted virtual media. Enable Media Encryption on the BMC or restart ipmi-connect with --allow-insecure-channels", err)
+	}
 	if err == nil {
 		interrupt := context.AfterFunc(setup, func() { _ = bmc.CloseChannel(conn) })
 		err = authenticate(conn, s.token)

@@ -20,6 +20,11 @@ settings are independent. If a setting is secure, missing, invalid or
 repeated, that service uses TLS. Port numbers in the JNLP do not override the
 fixed ports above. A TLS failure never triggers a plaintext retry.
 
+If mapping a CD fails with `connection refused` on 5124 and the BMC
+advertises `-vmsecure 0`, enable Media Encryption on the BMC and start a
+new session, or restart with `--allow-insecure-channels` to use port 5120.
+With `-kvmsecure 1`, video and input still use TLS on 7582.
+
 ## Web session and console
 
 On the reference firmware, the web server loads the certificate configured

@@ -14,11 +14,45 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/vmedia"
 )
+
+func TestMediaPortRefused(t *testing.T) {
+	for _, tt := range []struct {
+		name              string
+		advertised, allow bool
+		port              string
+		hint              bool
+	}{
+		{"plaintext requires permission", true, false, "5124", true},
+		{"plaintext permitted", true, true, "5120", false},
+		{"TLS advertised", false, false, "5124", false},
+		{"no downgrade on refusal", false, true, "5124", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			attempts := 0
+			s := New(t.Context(), Options{Host: "192.0.2.40", PlainAdvertised: tt.advertised, AllowInsecureChannels: tt.allow,
+				dial: func(_ context.Context, _, addr string) (net.Conn, error) {
+					attempts++
+					if addr != "192.0.2.40:"+tt.port {
+						t.Errorf("unexpected address %s", addr)
+					}
+					return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+				},
+			}, "fake-token")
+			defer func() { _ = s.Close() }()
+			_, err := s.Map(t.Context(), mediaImage(t), vmedia.MapOptions{Target: vmedia.TargetCD, Size: 4096})
+			if attempts != 1 || !errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(err.Error(), "--allow-insecure-channels") != tt.hint {
+				t.Fatalf("attempts=%d, error=%v", attempts, err)
+			}
+		})
+	}
+}
 
 func TestMediaTransports(t *testing.T) {
 	cert := httptest.NewTLSServer(http.NotFoundHandler())
@@ -63,7 +97,7 @@ func TestMediaTransports(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				calls := 0
-				s := New(ctx, Options{Host: "127.0.0.1", Plain: mode == "plain",
+				s := New(ctx, Options{Host: "127.0.0.1", PlainAdvertised: mode == "plain", AllowInsecureChannels: true,
 					TLS: func(endpoint string) *tls.Config {
 						if endpoint != tt.endpoint || mode == "plain" {
 							t.Errorf("unexpected TLS service %q", endpoint)
@@ -212,7 +246,7 @@ func TestMediaCancelDuringAuth(t *testing.T) {
 	defer peer.Close()
 	defer client.Close()
 	_ = peer.SetDeadline(time.Now().Add(5 * time.Second))
-	s := New(t.Context(), Options{Host: "127.0.0.1", Plain: true, dial: func(context.Context, string, string) (net.Conn, error) {
+	s := New(t.Context(), Options{Host: "127.0.0.1", PlainAdvertised: true, AllowInsecureChannels: true, dial: func(context.Context, string, string) (net.Conn, error) {
 		return client, nil
 	}}, "fake-token")
 	defer func() { _ = s.Close() }()
@@ -259,7 +293,7 @@ func mapPlain(t *testing.T, readOnly bool) (*Session, net.Conn, *os.File) {
 	peer, client := net.Pipe()
 	t.Cleanup(func() { _ = peer.Close(); _ = client.Close() })
 	_ = peer.SetDeadline(time.Now().Add(5 * time.Second))
-	s := New(t.Context(), Options{Host: "127.0.0.1", Plain: true, dial: func(context.Context, string, string) (net.Conn, error) {
+	s := New(t.Context(), Options{Host: "127.0.0.1", PlainAdvertised: true, AllowInsecureChannels: true, dial: func(context.Context, string, string) (net.Conn, error) {
 		return client, nil
 	}}, "fake-token")
 	img := mediaImage(t)

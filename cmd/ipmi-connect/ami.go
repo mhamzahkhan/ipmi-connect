@@ -30,7 +30,11 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 		if err := life.Err(); err != nil {
 			return nil, err
 		}
-		return iusb.New(life, iusb.Options{Host: opts.Host, TLS: tlsPolicy, Plain: client.MediaPlaintext()}, client.MediaToken()), nil
+		return iusb.New(life, iusb.Options{
+			Host: opts.Host, TLS: tlsPolicy,
+			PlainAdvertised:       client.MediaPlaintextAdvertised(),
+			AllowInsecureChannels: opts.AllowInsecureChannels,
+		}, client.MediaToken()), nil
 	})
 	srv.Console = &amiConsole{client, media}
 	srv.CachedPowerState = client

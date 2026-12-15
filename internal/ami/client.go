@@ -260,8 +260,8 @@ func (c *Client) RequestFrameRefresh() error { return c.send(opRefresh, nil) }
 // MediaToken is the session token used by IUSB. It is valid until Close.
 func (c *Client) MediaToken() string { return c.web.token }
 
-// MediaPlaintext reports the selected transport for the IUSB drive sockets.
-func (c *Client) MediaPlaintext() bool { return c.web.plainMedia }
+// MediaPlaintextAdvertised reports the BMC's transport hint, not permission to use it.
+func (c *Client) MediaPlaintextAdvertised() bool { return c.web.plainMediaAdvertised }
 
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {

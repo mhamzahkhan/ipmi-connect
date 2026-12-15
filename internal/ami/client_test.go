@@ -107,7 +107,7 @@ func TestKVMTransports(t *testing.T) {
 		{name: "TLS plaintext", hints: []string{"-kvmsecure", "1", "-vmsecure", "0"}, allow: true, plainMedia: true, port: "7582"},
 		{name: "plaintext TLS", hints: []string{"-kvmsecure", "0", "-vmsecure", "1"}, allow: true, plainKVM: true, port: "7578"},
 		{name: "plaintext plaintext", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, allow: true, plainKVM: true, plainMedia: true, port: "7578"},
-		{name: "plaintext permission required", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, port: "7582"},
+		{name: "plaintext permission required", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, plainMedia: true, port: "7582"},
 		{name: "missing hints", allow: true, port: "7582"},
 		{name: "malformed hints", hints: []string{"-kvmsecure", "00", "-vmsecure", "false"}, allow: true, port: "7582"},
 		{name: "duplicate hints", hints: []string{"-kvmsecure", "1", "-kvmsecure", "0", "-vmsecure", "0", "-vmsecure"}, allow: true, port: "7582"},
@@ -174,8 +174,8 @@ func TestKVMTransports(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer func() { _ = c.Close() }()
-				if got := c.MediaPlaintext(); got != tt.plainMedia {
-					t.Fatalf("media plaintext = %t, want %t", got, tt.plainMedia)
+				if got := c.MediaPlaintextAdvertised(); got != tt.plainMedia {
+					t.Fatalf("advertised media plaintext = %t, want %t", got, tt.plainMedia)
 				}
 				frame, err := c.ReadFrame()
 				if err != nil || string(frame) != "firstlast" {
