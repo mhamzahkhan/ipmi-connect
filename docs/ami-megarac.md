@@ -88,7 +88,9 @@ starts with a type-5 IUSB header and a token authentication payload (`0xf2`);
 the BMC acknowledges with `0xf1` and success status 1. The dedicated port
 determines the drive type even for floppy and removable disks.
 
-IUSB has a 32-byte header; the length at offset 12 counts payload bytes. The
+IUSB has a fixed 32-byte header. The client sends 32 at offset 10, but the
+BMC can leave that byte zero in an authentication acknowledgement. In both
+cases the length at offset 12 counts only payload bytes. The
 mass-storage command starts at payload offset 9. Replies echo the command
 envelope and packet instance and sequence, then append any data-in bytes.
 Both payload offsets 0 and 25 contain the length of the appended data; the
@@ -103,8 +105,10 @@ socket directly.
 ## Compatibility and verification
 
 This integration was exercised against in-process HTTP, HTTPS, IVTP and IUSB peers
-and synthetic ASPEED video. It has not been exercised on live hardware, and
-other MegaRAC firmware may use different protocols or ports.
+and synthetic ASPEED video. On a MegaRAC BMC, HTTP login and JNLP retrieval
+were followed by a successful read-only ISO attachment and ejection over
+TLS on port 5124, independently of the KVM handshake. The host issued no
+reads during that check. Sector reads were verified against fake peers.
 Chassis power commands, status updates and result handling were tested against
 fake IVTP peers only. The client does not yet implement USB reset or separately
 encrypted AMI video payloads. Opening another IUSB connection remaps the

@@ -10,6 +10,7 @@ import (
 )
 
 func FuzzPacket(f *testing.F) {
+	f.Add(zeroLengthACK())
 	f.Add(mediaPacket(scsiRequest(0x28, 1, 1, 512)))
 	oversized := mediaPacket(nil)
 	binary.LittleEndian.PutUint32(oversized[12:], ^uint32(0))

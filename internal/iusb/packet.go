@@ -36,7 +36,9 @@ func readPacket(r io.Reader) (packet, error) {
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
 		return packet{}, err
 	}
-	if string(hdr[:8]) != signature || hdr[10] != headerLen {
+	// MegaRAC can leave the length field unset even though all 32 bytes
+	// are present, including on the redirection acknowledgement.
+	if string(hdr[:8]) != signature || (hdr[10] != 0 && hdr[10] != headerLen) {
 		return packet{}, errors.New("invalid IUSB packet header")
 	}
 	n := binary.LittleEndian.Uint32(hdr[12:])

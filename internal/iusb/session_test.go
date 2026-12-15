@@ -91,7 +91,7 @@ func TestMediaTransports(t *testing.T) {
 						}
 						conn = secured
 					}
-					result <- acceptMedia(conn)
+					result <- acceptMedia(conn, mode == "TLS" && tt.target == vmedia.TargetCD)
 					fakePeer <- conn
 				}()
 				ctx, cancel := context.WithCancel(t.Context())
@@ -117,6 +117,14 @@ func TestMediaTransports(t *testing.T) {
 				}, "fake-token")
 				defer func() { _ = s.Close() }()
 				img := mediaImage(t)
+				block := 512
+				if tt.target == vmedia.TargetCD {
+					block = 2048
+				}
+				want := bytes.Repeat([]byte{0xa5, 0x5a}, block/2)
+				if _, err := img.WriteAt(want, int64(block)); err != nil {
+					t.Fatal(err)
+				}
 				mountCtx, stopMount := context.WithCancel(t.Context())
 				disk, err := s.Map(mountCtx, img, vmedia.MapOptions{Target: tt.target, Size: 4096})
 				stopMount() // the manager cancels its attach context as soon as Map returns
@@ -139,15 +147,11 @@ func TestMediaTransports(t *testing.T) {
 				if err := <-result; err != nil {
 					t.Fatal(err)
 				}
-				block := 512
-				if tt.target == vmedia.TargetCD {
-					block = 2048
-				}
 				req := scsiRequest(0x28, 1, 1, uint32(block))
 				drivePeer := <-fakePeer
 				resp := mediaExchange(t, drivePeer, req)
-				if len(resp) != 29+block || !bytes.Equal(resp[29:], make([]byte, block)) {
-					t.Fatalf("expected one zeroed block, got %d bytes", len(resp))
+				if len(resp) != 29+block || !bytes.Equal(resp[29:], want) {
+					t.Fatalf("wrong READ(10) data for block 1, response length %d", len(resp))
 				}
 				if got := s.Drives(); len(got) != 1 || got[0].Disk != disk || got[0].BytesRead != int64(block) ||
 					got[0].ReadOnly != (tt.target == vmedia.TargetCD) {
@@ -299,7 +303,7 @@ func mapPlain(t *testing.T, readOnly bool) (*Session, net.Conn, *os.File) {
 	img := mediaImage(t)
 	t.Cleanup(func() { _ = s.Close() })
 	result := make(chan error, 1)
-	go func() { result <- acceptMedia(peer) }()
+	go func() { result <- acceptMedia(peer, false) }()
 	if _, err := s.Map(t.Context(), img, vmedia.MapOptions{Target: vmedia.TargetRemovable, Size: 4096, ReadOnly: readOnly}); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +313,33 @@ func mapPlain(t *testing.T, readOnly bool) (*Session, net.Conn, *os.File) {
 	return s, peer, img
 }
 
-func acceptMedia(conn net.Conn) error {
+func zeroLengthACK() []byte {
+	body := make([]byte, 55)
+	body[9], body[30] = 0xf1, 1
+	ack := mediaPacket(body)
+	ack[10] = 0
+	ack[11] += 32
+	return ack
+}
+
+func TestAuthenticationWithUnsetHeaderLength(t *testing.T) {
+	stream := bytes.NewBuffer(zeroLengthACK())
+	if err := authenticate(stream, "fake-token"); err != nil {
+		t.Fatal(err)
+	}
+	if stream.Len() != 160 || stream.Bytes()[10] != 32 {
+		t.Fatal("expected a full outgoing auth packet with explicit header length")
+	}
+	for _, offset := range []int{0, 10} {
+		ack := zeroLengthACK()
+		ack[offset] = 31
+		if _, err := readPacket(bytes.NewReader(ack)); err == nil {
+			t.Fatalf("accepted malformed header at offset %d", offset)
+		}
+	}
+}
+
+func acceptMedia(conn net.Conn, unsetHeaderLength bool) error {
 	var auth [160]byte
 	if _, err := io.ReadFull(conn, auth[:]); err != nil {
 		return err
@@ -322,6 +352,10 @@ func acceptMedia(conn net.Conn) error {
 		auth[17] != 5 || auth[18] != 1 || auth[19] != 128 || auth[23] != 0 || auth[41] != 0xf2 ||
 		!bytes.HasPrefix(auth[63:], []byte("fake-token\x00")) {
 		return errors.New("invalid IUSB auth")
+	}
+	if unsetHeaderLength {
+		_, err := conn.Write(zeroLengthACK())
+		return err
 	}
 	ack := make([]byte, 31)
 	ack[9], ack[30] = 0xf1, 1
