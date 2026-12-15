@@ -4,7 +4,7 @@ The RD450X uses IVTP for console video and HID input, and IUSB for virtual
 media. `--type ami` selects it explicitly. Auto-detection checks TCP 7582 before
 Dell's TCP 7578; a plaintext-only AMI KVM needs explicit selection.
 
-| Endpoint | Default (TLS) | `--allow-insecure-channels` |
+| Endpoint | Default (TLS) | Plaintext port (when permitted) |
 | :--- | ---: | ---: |
 | BMC web UI | 443 (or the web port in `<host>:<port>`) | — |
 | IVTP KVM | 7582 | 7578 |
@@ -12,9 +12,12 @@ Dell's TCP 7578; a plaintext-only AMI KVM needs explicit selection.
 | IUSB floppy | 5126 | 5122 |
 | IUSB removable disk | 5127 | 5123 |
 
-All TLS endpoints use ipmi-connect's certificate policy. The flag selects
-plaintext for both IVTP and IUSB. Login still uses HTTPS, and a TLS failure
-never triggers a plaintext retry.
+All TLS endpoints use ipmi-connect's certificate policy. Login always uses
+HTTPS. With `--allow-insecure-channels`, `-kvmsecure 0` in the launch JNLP
+permits plaintext IVTP, and `-vmsecure 0` permits plaintext IUSB. The two
+settings are independent. If a setting is secure, missing, invalid or
+repeated, that service uses TLS. Port numbers in the JNLP do not override the
+fixed ports above. A TLS failure never triggers a plaintext retry.
 
 ## Web session and console
 

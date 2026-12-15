@@ -82,7 +82,7 @@ ipmi-connect 192.0.2.40 --type ami -u admin
 ipmi-connect 192.0.2.40 --type ami -u admin --allow-insecure-channels
 ```
 
-AMI uses HTTPS for login and defaults to TLS for KVM and virtual media. `--allow-insecure-channels` selects the plaintext ports for both KVM and virtual media. Use `--type ami` for plaintext-only boards because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
+AMI always uses HTTPS for login and defaults to TLS for KVM and virtual media. With `--allow-insecure-channels`, KVM uses its plaintext port only when the launch JNLP says `-kvmsecure 0`; virtual media uses its plaintext ports only when it says `-vmsecure 0`. The services are independent: for example, the RD450X reference configuration uses TLS for KVM and plaintext for media. Missing or invalid settings keep TLS. Use `--type ami` if AMI KVM offers only plaintext because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
 
 | Service | TLS port | Plaintext port |
 | :--- | ---: | ---: |
@@ -101,7 +101,7 @@ For unattended runs, where there is no terminal to answer on, pass the decision 
 ipmi-connect 192.0.2.10 --trust-fingerprint 3F:A2:...:9C --allow-legacy-tls   # the SHA-256 the first run printed
 ```
 
-`--trust-fingerprint` (repeatable) pins a certificate and saves it; for a web certificate that changed it replaces the old pin, so the old certificate is no longer trusted. `--allow-legacy-tls` allows obsolete TLS for that run only. `--allow-insecure-channels` accepts a Dell KVM port that offers no TLS: the BMC normally offers it, so ipmi-connect refuses a channel without it, because that is what someone in the network path removing TLS would look like.
+`--trust-fingerprint` (repeatable) pins a certificate and saves it; for a web certificate that changed it replaces the old pin, so the old certificate is no longer trusted. `--allow-legacy-tls` allows obsolete TLS for that run only. `--allow-insecure-channels` permits a Dell KVM channel that offers no TLS or an AMI service explicitly marked plaintext in its HTTPS launch document.
 
 Press Ctrl+C to exit. ipmi-connect logs out of the BMC first, because the Dell allows only **one** console session; an unclean exit locks you out until the BMC times the session out.
 

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -14,12 +15,24 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
 
-func testWeb(t *testing.T, reject bool) (*httptest.Server, chan struct{}) {
+func launchDocument(args ...string) ([]byte, error) {
+	return xml.Marshal(struct {
+		XMLName xml.Name `xml:"jnlp"`
+		Args    []string `xml:"application-desc>argument"`
+	}{Args: append([]string{"-kvmtoken", "fake-token", "-webcookie", "fake-launch-cookie"}, args...)})
+}
+
+func testWeb(t *testing.T, reject bool, launchArgs ...string) (*httptest.Server, chan struct{}) {
 	t.Helper()
+	document, err := launchDocument(launchArgs...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	logout := make(chan struct{}, 1)
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -37,7 +50,7 @@ func testWeb(t *testing.T, reject bool) (*httptest.Server, chan struct{}) {
 			if r.Header.Get("Cookie") != "SessionCookie=fake-cookie" || r.URL.Query().Get("JNLPSTR") != "JViewer" {
 				t.Error("unexpected launch request")
 			}
-			_, _ = io.WriteString(w, `<jnlp><application-desc><argument>-kvmtoken</argument><argument>fake-token</argument><argument>-webcookie</argument><argument>fake-launch-cookie</argument></application-desc></jnlp>`)
+			_, _ = w.Write(document)
 		case "/rpc/WEBSES/logout.asp":
 			if r.Header.Get("Cookie") != "SessionCookie=fake-launch-cookie" {
 				t.Error("unexpected logout cookie")
@@ -71,7 +84,7 @@ func TestLoginRejected(t *testing.T) {
 func TestWebCertificateRejectedBeforeLogin(t *testing.T) {
 	web, _ := testWeb(t, false)
 	host, _ := url.Parse(web.URL)
-	_, err := Dial(t.Context(), Options{Host: host.Host, User: "test-user", Password: "test-only",
+	_, err := Dial(t.Context(), Options{Host: host.Host, User: "test-user", Password: "test-only", AllowInsecureChannels: true,
 		TLS: func(string) *tls.Config { return &tls.Config{RootCAs: x509.NewCertPool()} },
 		dial: func(context.Context, string, string) (net.Conn, error) {
 			t.Error("KVM dialed without authenticated HTTPS")
@@ -85,16 +98,24 @@ func TestWebCertificateRejectedBeforeLogin(t *testing.T) {
 
 func TestKVMTransports(t *testing.T) {
 	for _, tt := range []struct {
-		name        string
-		plain, deny bool
-		port        string
+		name                              string
+		hints                             []string
+		allow, deny, plainKVM, plainMedia bool
+		port                              string
 	}{
-		{name: "TLS", port: "7582"},
-		{name: "plaintext", plain: true, port: "7578"},
-		{name: "untrusted TLS", deny: true, port: "7582"},
+		{name: "TLS TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "1"}, allow: true, port: "7582"},
+		{name: "TLS plaintext", hints: []string{"-kvmsecure", "1", "-vmsecure", "0"}, allow: true, plainMedia: true, port: "7582"},
+		{name: "plaintext TLS", hints: []string{"-kvmsecure", "0", "-vmsecure", "1"}, allow: true, plainKVM: true, port: "7578"},
+		{name: "plaintext plaintext", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, allow: true, plainKVM: true, plainMedia: true, port: "7578"},
+		{name: "plaintext permission required", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, port: "7582"},
+		{name: "missing hints", allow: true, port: "7582"},
+		{name: "malformed hints", hints: []string{"-kvmsecure", "00", "-vmsecure", "false"}, allow: true, port: "7582"},
+		{name: "duplicate hints", hints: []string{"-kvmsecure", "1", "-kvmsecure", "0", "-vmsecure", "0", "-vmsecure"}, allow: true, port: "7582"},
+		{name: "untrusted TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "0"}, allow: true, deny: true, port: "7582"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			web, logout := testWeb(t, false)
+			hints := append([]string{"-kvmport", "1", "-cdport", "1"}, tt.hints...)
+			web, logout := testWeb(t, false, hints...)
 			host, _ := url.Parse(web.URL)
 			pool := x509.NewCertPool()
 			pool.AddCert(web.Certificate())
@@ -104,7 +125,7 @@ func TestKVMTransports(t *testing.T) {
 			result := make(chan error, 1)
 			go func() {
 				conn := server
-				if !tt.plain {
+				if !tt.plainKVM {
 					secured := tls.Server(server, web.TLS.Clone())
 					if err := secured.Handshake(); err != nil {
 						result <- err
@@ -118,7 +139,7 @@ func TestKVMTransports(t *testing.T) {
 			defer cancel()
 			var endpoints []string
 			calls := 0
-			c, err := Dial(ctx, Options{Host: host.Host, User: "test-user", Password: "test-only", PlainKVM: tt.plain,
+			c, err := Dial(ctx, Options{Host: host.Host, User: "test-user", Password: "test-only", AllowInsecureChannels: tt.allow,
 				TLS: func(endpoint string) *tls.Config {
 					endpoints = append(endpoints, endpoint)
 					if endpoint == "kvm" && tt.deny {
@@ -134,7 +155,7 @@ func TestKVMTransports(t *testing.T) {
 					return client, nil
 				}})
 			wantEndpoints := []string{"https", "kvm"}
-			if tt.plain {
+			if tt.plainKVM {
 				wantEndpoints = wantEndpoints[:1]
 			}
 			if calls != 1 || !reflect.DeepEqual(endpoints, wantEndpoints) {
@@ -153,6 +174,9 @@ func TestKVMTransports(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer func() { _ = c.Close() }()
+				if got := c.MediaPlaintext(); got != tt.plainMedia {
+					t.Fatalf("media plaintext = %t, want %t", got, tt.plainMedia)
+				}
 				frame, err := c.ReadFrame()
 				if err != nil || string(frame) != "firstlast" {
 					t.Fatalf("frame = %q, err = %v", frame, err)
@@ -287,9 +311,46 @@ func FuzzWebSession(f *testing.F) {
 		if got := parseSessionCookie(raw); got != "" && !validSessionValue(got, 256) {
 			t.Fatal("returned an invalid cookie")
 		}
-		token, cookie, err := parseLaunch(raw)
-		if err == nil && (!validSessionValue(token, 97) || (cookie != "" && !validSessionValue(cookie, 256))) {
+		args, err := parseLaunch(raw)
+		if err == nil && (!validSessionValue(args.token, 97) || (args.cookie != "" && !validSessionValue(args.cookie, 256))) {
 			t.Fatal("returned invalid launch arguments")
+		}
+	})
+}
+
+func FuzzLaunchTransport(f *testing.F) {
+	f.Add("1", "0", true, true, false)
+	f.Add("0", "1", true, true, false)
+	f.Add("0", "0", true, true, true)
+	f.Add("bad", "", true, false, false)
+	f.Add("0\xff", "\v\v0 ", true, true, false)
+	f.Fuzz(func(t *testing.T, kvm, media string, kvmPresent, mediaPresent, duplicateKVM bool) {
+		var args []string
+		if kvmPresent {
+			args = append(args, "-kvmsecure", kvm)
+			if duplicateKVM {
+				args = append(args, "-kvmsecure", "0")
+			}
+		}
+		if mediaPresent {
+			args = append(args, "-vmsecure", media)
+		}
+		raw, err := launchDocument(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := parseLaunch(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain := func(v string) bool {
+			// xml.Marshal replaces forbidden control characters even if
+			// Go's TrimSpace would otherwise ignore them.
+			return strings.TrimSpace(v) == "0" && !strings.ContainsAny(v, "\v\f")
+		}
+		if (got.kvm == transportPlain) != (kvmPresent && !duplicateKVM && plain(kvm)) ||
+			(got.media == transportPlain) != (mediaPresent && plain(media)) {
+			t.Fatalf("unexpected plaintext hints: KVM=%v media=%v", got.kvm, got.media)
 		}
 	})
 }

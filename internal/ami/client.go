@@ -26,8 +26,10 @@ const (
 type Options struct {
 	Host, User, Password string
 	TLS                  bmc.TLSPolicy
-	PlainKVM             bool
-	dial                 func(context.Context, string, string) (net.Conn, error)
+	// AllowInsecureChannels permits plaintext only on services marked
+	// insecure in the authenticated launch document.
+	AllowInsecureChannels bool
+	dial                  func(context.Context, string, string) (net.Conn, error)
 }
 
 type Client struct {
@@ -63,10 +65,10 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 		return nil, err
 	}
 	port := PortTLS
-	if o.PlainKVM {
+	if web.plainKVM {
 		port = portPlain
 	}
-	dialer := bmc.ChannelDialer{TLS: o.TLS, Plain: o.PlainKVM, DialContext: o.dial}
+	dialer := bmc.ChannelDialer{TLS: o.TLS, Plain: web.plainKVM, DialContext: o.dial}
 	conn, err := dialer.Dial(setup, o.Host, port, "kvm")
 	if err != nil {
 		_ = web.logout()
@@ -226,6 +228,9 @@ func (c *Client) PowerControl(bmc.PowerAction) error {
 
 // MediaToken is the session token used by IUSB. It is valid until Close.
 func (c *Client) MediaToken() string { return c.web.token }
+
+// MediaPlaintext reports the selected transport for the IUSB drive sockets.
+func (c *Client) MediaPlaintext() bool { return c.web.plainMedia }
 
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {

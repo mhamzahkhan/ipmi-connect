@@ -28,10 +28,12 @@ var (
 )
 
 type webSession struct {
-	http   *http.Client
-	origin string
-	cookie string
-	token  string
+	http       *http.Client
+	origin     string
+	cookie     string
+	token      string
+	plainKVM   bool
+	plainMedia bool
 }
 
 func login(ctx context.Context, o Options) (*webSession, error) {
@@ -60,15 +62,17 @@ func login(ctx context.Context, o Options) (*webSession, error) {
 		_ = s.logout()
 		return nil, bmc.FormatError("AMI console launch", err)
 	}
-	token, cookie, err := parseLaunch(raw)
+	args, err := parseLaunch(raw)
 	if err != nil {
 		_ = s.logout()
 		return nil, err
 	}
-	if cookie != "" {
-		s.cookie = cookie
+	if args.cookie != "" {
+		s.cookie = args.cookie
 	}
-	s.token = token
+	s.token = args.token
+	s.plainKVM = o.AllowInsecureChannels && args.kvm == transportPlain
+	s.plainMedia = o.AllowInsecureChannels && args.media == transportPlain
 	return s, nil
 }
 
@@ -92,29 +96,60 @@ func validSessionValue(s string, maxLen int) bool {
 	return true
 }
 
-func parseLaunch(raw []byte) (token, cookie string, err error) {
+type transportHint uint8
+
+const (
+	transportMissing transportHint = iota
+	transportPlain
+	transportTLS
+)
+
+func (hint *transportHint) record(value string) {
+	if *hint == transportMissing && value == "0" {
+		*hint = transportPlain
+		return
+	}
+	// Secure, malformed and repeated hints all require TLS.
+	*hint = transportTLS
+}
+
+type launchArgs struct {
+	token, cookie string
+	kvm, media    transportHint
+}
+
+func parseLaunch(raw []byte) (launchArgs, error) {
 	var launch struct {
 		XMLName xml.Name `xml:"jnlp"`
 		Args    []string `xml:"application-desc>argument"`
 	}
 	if err := xml.Unmarshal(raw, &launch); err != nil {
-		return "", "", errors.New("invalid AMI console launch document")
+		return launchArgs{}, errors.New("invalid AMI console launch document")
 	}
-	for i := 0; i+1 < len(launch.Args); i += 2 {
+	var args launchArgs
+	for i := 0; i < len(launch.Args); i += 2 {
+		var value string
+		if i+1 < len(launch.Args) {
+			value = strings.TrimSpace(launch.Args[i+1])
+		}
 		switch strings.TrimSpace(launch.Args[i]) {
 		case "-kvmtoken":
-			token = strings.TrimSpace(launch.Args[i+1])
+			args.token = value
 		case "-webcookie":
-			cookie = strings.TrimSpace(launch.Args[i+1])
+			args.cookie = value
+		case "-kvmsecure":
+			args.kvm.record(value)
+		case "-vmsecure":
+			args.media.record(value)
 		}
 	}
-	if !validSessionValue(token, 97) { // must fit both IVTP and IUSB
-		return "", "", errors.New("missing or invalid AMI console token")
+	if !validSessionValue(args.token, 97) { // must fit both IVTP and IUSB
+		return launchArgs{}, errors.New("missing or invalid AMI console token")
 	}
-	if cookie != "" && !validSessionValue(cookie, 256) {
-		return "", "", errors.New("invalid AMI console cookie")
+	if args.cookie != "" && !validSessionValue(args.cookie, 256) {
+		return launchArgs{}, errors.New("invalid AMI console cookie")
 	}
-	return token, cookie, nil
+	return args, nil
 }
 
 func (s *webSession) request(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
