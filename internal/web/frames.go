@@ -1,5 +1,7 @@
 package web
 
+import "time"
+
 // SetScreenSize records the host's current video mode so /api/status and newly connected
 // browsers see the real resolution.
 func (s *Server) SetScreenSize(width, height int) {
@@ -15,6 +17,13 @@ func (s *Server) SetFPS(fps int) {
 	s.StateMu.Lock()
 	defer s.StateMu.Unlock()
 	s.State.FPS = fps
+}
+
+// SetPing records the round trip to the BMC for /api/status; 0 means unknown.
+func (s *Server) SetPing(rtt time.Duration) {
+	s.StateMu.Lock()
+	defer s.StateMu.Unlock()
+	s.State.PingMS = float64(rtt.Microseconds()) / 1000
 }
 
 // SetStatus records a console status message ("No video signal", "View only", ...) for

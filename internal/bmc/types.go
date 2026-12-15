@@ -21,8 +21,10 @@ type SessionState struct {
 	ScreenWidth   int        `json:"screen_width"`
 	ScreenHeight  int        `json:"screen_height"`
 	FPS           int        `json:"fps"`
-	StatusText    string     `json:"status_text"`
-	VirtualMedia  string     `json:"virtual_media"`
+	// PingMS is the round trip to the BMC in milliseconds; 0 while unknown.
+	PingMS       float64 `json:"ping_ms,omitempty"`
+	StatusText   string  `json:"status_text"`
+	VirtualMedia string  `json:"virtual_media"`
 }
 
 // PowerAction represents a chassis power command

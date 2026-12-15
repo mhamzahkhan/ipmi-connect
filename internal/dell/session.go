@@ -16,6 +16,9 @@ import (
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 )
 
+// maxWebBody bounds what we read from any BMC web response; real pages are a few KiB.
+const maxWebBody = 1 << 20
+
 var (
 	st1Regex = regexp.MustCompile(`CSRF_TOKEN_1\s*=\s*"ST1"\s*\+\s*"="\s*\+\s*"([0-9a-fA-F]+)"|(?:ST1=)([0-9a-fA-F]+)`)
 	st2Regex = regexp.MustCompile(`CSRF_TOKEN_2_VALUE\s*=\s*"([0-9a-fA-F]+)"|(?:ST2\s*:\s*)([0-9a-fA-F]+)`)
@@ -53,7 +56,7 @@ func (c *Client) FetchCSRFTokens() error {
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxWebBody))
 	if err != nil {
 		return bmc.FormatError("Dell FetchCSRFTokens read", err)
 	}
@@ -106,7 +109,7 @@ func (c *Client) Login() error {
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxWebBody))
 	if err != nil {
 		return bmc.FormatError("Dell Login ReadBody", err)
 	}
@@ -187,7 +190,7 @@ func (c *Client) FetchKVMParameters() error {
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxWebBody))
 	if err != nil {
 		return bmc.FormatError("Dell FetchKVMParameters read", err)
 	}

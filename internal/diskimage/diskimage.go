@@ -167,9 +167,12 @@ func fatLabel(label string) string {
 func spaceNeeded(dir string) (int64, error) {
 	const cluster = 4096
 	var total int64
-	err := filepath.WalkDir(dir, func(_ string, e fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if isHidden(dir, p, e) {
+			return skipEntry(e)
 		}
 		info, err := e.Info()
 		if err != nil {
@@ -187,11 +190,29 @@ func spaceNeeded(dir string) (int64, error) {
 	return total, nil
 }
 
-// copyTree copies dir's directories and regular files into the image's root.
+// isHidden reports whether a walked entry below root is a dotfile or dot-folder (.git, .ssh,
+// .env), which a user copying a folder into a disk image for another machine rarely means to
+// include.
+func isHidden(root, p string, e fs.DirEntry) bool {
+	return p != root && strings.HasPrefix(e.Name(), ".")
+}
+
+// skipEntry is the WalkDir result that passes over e: its whole subtree for a folder.
+func skipEntry(e fs.DirEntry) error {
+	if e.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
+}
+
+// copyTree copies dir's directories and regular files, except hidden ones, into the image's root.
 func copyTree(fsys filesystem.FileSystem, dir string) error {
 	return filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if isHidden(dir, p, e) {
+			return skipEntry(e)
 		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil || rel == "." {

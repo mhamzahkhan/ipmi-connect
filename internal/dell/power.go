@@ -35,7 +35,7 @@ func (c *Client) GetPowerState() (string, error) {
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxWebBody))
 	if err != nil {
 		return bmc.PowerStateUnknown, err
 	}
@@ -77,7 +77,7 @@ func (c *Client) PowerControl(action bmc.PowerAction) error {
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, _ := io.ReadAll(resp.Body)
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, maxWebBody))
 	body := string(bodyBytes)
 	log.Printf("[Dell] PowerControl %s (code %s) -> %s", action, stateStr, strings.TrimSpace(body))
 
