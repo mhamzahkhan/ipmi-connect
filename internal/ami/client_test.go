@@ -242,7 +242,7 @@ func exerciseKVM(conn net.Conn) error {
 	for _, want := range []struct {
 		op   uint16
 		size int
-	}{{58, 0}, {18, 373}, {6, 0}, {1, 41}, {1, 41}, {1, 41}, {1, 41}, {1, 41}, {1, 41}, {1, 39}, {5, 0}} {
+	}{{58, 0}, {18, 373}, {6, 0}, {34, 0}, {1, 41}, {1, 41}, {1, 41}, {1, 41}, {1, 41}, {1, 41}, {1, 39}, {5, 0}} {
 		b := make([]byte, 8+want.size)
 		if _, err := io.ReadFull(conn, b); err != nil {
 			return err
@@ -259,7 +259,10 @@ func exerciseKVM(conn net.Conn) error {
 			if _, err := conn.Write(fakeIVTP(19, []byte{1})); err != nil {
 				return err
 			}
-		case 6:
+		case 34:
+			if b[6] != 0 || b[7] != 0 {
+				return fmt.Errorf("invalid power status request: %x", b)
+			}
 			for _, fragment := range []string{"\x01\x80orphan", "\x00\x00bad", "\x02\x80gap", "\x00\x00first", "\x01\x80last"} {
 				if _, err := conn.Write(fakeIVTP(25, []byte(fragment))); err != nil {
 					return err
@@ -299,8 +302,11 @@ func FuzzIVTP(f *testing.F) {
 	f.Add(append(powerPacket(34, 1, nil), fakeIVTP(25, []byte("\x00\x80frame"))...))
 	f.Add(powerPacket(34, 0, []byte{1}))
 	f.Add(powerPacket(36, 0xffff, []byte{0, 1}))
+	f.Add(powerPacket(34, 0xab01, []byte{0}))
+	f.Add(powerPacket(36, 0xab00, []byte{1}))
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		frame, err := readFrame(bytes.NewReader(raw))
+		c := &Client{ctx: t.Context(), powerReply: make(chan byte, 1)}
+		frame, err := readFrame(bytes.NewReader(raw), c.handlePowerPacket)
 		if err == nil && (len(frame) == 0 || len(frame) > maxFrameBytes) {
 			t.Fatalf("invalid frame size %d", len(frame))
 		}

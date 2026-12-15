@@ -127,7 +127,7 @@ import { setupView } from '/view.js';
       statFPS.textContent = `FPS: ${data.fps || 0}`;
       // The server times a TCP connect to the BMC; 0 or absent means it is unreachable or unknown.
       statLatency.textContent = data.ping_ms ? `Ping: ${Math.max(1, Math.round(data.ping_ms))} ms` : 'Ping: -- ms';
-      showPower(data.power_state, data.soft_off_unavailable);
+      showPower(data.power_state);
       // Console notices such as "No video signal" or "View only"; empty when all is well.
       const notice = document.getElementById('statNotice');
       notice.textContent = data.status_text || '';
@@ -140,9 +140,9 @@ import { setupView } from '/view.js';
     }
   }
 
-  // Power On is disabled while on; Shut Down is disabled while off or unavailable.
-  // The reading can be up to 15 s old, so hard actions always stay available.
-  function showPower(state, softOffUnavailable) {
+  // Power On is disabled while on; Shut Down is disabled while off.
+  // Hard actions always stay available because the reading may lag the host.
+  function showPower(state) {
     const pill = document.getElementById('powerPill');
     const on = state === 'ON';
     const off = state === 'OFF';
@@ -150,9 +150,7 @@ import { setupView } from '/view.js';
     pill.classList.toggle('on', on);
     pill.classList.toggle('off', off);
     document.getElementById('btnPowerOn').disabled = on;
-    const soft = document.getElementById('btnPowerSoft');
-    soft.disabled = off || !!softOffUnavailable;
-    soft.title = softOffUnavailable || 'Ask the operating system to shut down (ACPI power button)';
+    document.getElementById('btnPowerSoft').disabled = off;
   }
 
   // After a power action the server re-reads the state every second for 30 s; follow it.
@@ -398,13 +396,13 @@ import { setupView } from '/view.js';
         });
         const res = await resp.json();
         if (!resp.ok || res.error) {
-          toast(`Power action failed: ${res.error || 'server error'}`, 'error', 6000);
+          toast(res.error || 'Power request failed', 'error', 6000);
         } else {
           toast(`${currentPowerTitle} sent`, 'success');
           followPower();
         }
       } catch (err) {
-        toast(`Power action failed: ${err.message}`, 'error', 6000);
+        toast(`Power request failed: ${err.message}`, 'error', 6000);
       }
     });
   }

@@ -44,17 +44,24 @@ pointer is scaled to 0–32767 using the current frame dimensions.
 
 ## Chassis power
 
-The supported browser controls send one IVTP opcode 35 packet on the active
-KVM connection, with an empty payload and the action in the header's status
-field: 0 off, 1 on, 2 cycle, or 3 hard reset. Action 5 is described as
-“soft reset” in reference notes, but its effect is unverified; it is not sent
-for graceful shutdown. Use the BMC's own web console for graceful shutdown
-where available. A successful write means the
-command was dispatched, not that it was executed. There is no retry or fallback.
+Power actions travel on the active KVM connection as opcode 35 with an empty
+body. The header status selects the action: 0 forces power off, 1 powers on,
+2 cycles power, 3 performs a hard reset, and 5 requests an orderly shutdown.
 
-Opcode 34's layout and opcode 36's result codes are unverified. Both are
-consumed within IVTP framing limits without interpretation. The client does
-not send a status query, and the browser keeps the shared `UNKNOWN` default.
+The client uses opcode 34 with a zero status and no body to ask for chassis
+state. An incoming opcode 34 uses the low byte of the header status: 0 is
+`OFF`, 1 is `ON`, and other values are `UNKNOWN`. The client queries at
+startup, every 15 seconds, and immediately after sending an action. It then
+queries once a second for 30 seconds. State becomes `UNKNOWN` on disconnect
+or after 30 seconds without a status update.
+
+Opcode 36 reports the result of a command in the low byte of its header
+status: zero means success; other values report BMC failure. The reported
+result gives no assurance that the host transitioned to another power state.
+The client sends each action once. If there is no reply, it reports an
+unknown result and waits for the outstanding reply before allowing another
+action on the same connection. Reply bodies are not used for either status
+or command results.
 
 ## Virtual media
 
@@ -80,8 +87,8 @@ socket directly.
 This integration was exercised against in-process HTTPS, IVTP and IUSB peers
 and synthetic ASPEED video. It has not been exercised on live hardware, and
 other MegaRAC firmware may use different protocols or ports.
-Chassis power dispatch and ignored status packets were tested against fake IVTP
-peers only. The client does not yet implement USB reset or separately
+Chassis power commands, status updates and result handling were tested against
+fake IVTP peers only. The client does not yet implement USB reset or separately
 encrypted AMI video payloads. Opening another IUSB connection remaps the
 image; it is not known to make the host re-enumerate the USB device while
 preserving all mappings.

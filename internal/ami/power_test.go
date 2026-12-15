@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -30,7 +31,8 @@ func powerPipe(t *testing.T) (*Client, net.Conn) {
 		_ = local.Close()
 		_ = peer.Close()
 	})
-	return &Client{net: local, reader: bufio.NewReader(local), ctx: ctx, cancel: cancel}, peer
+	return &Client{net: local, reader: bufio.NewReader(local), ctx: ctx, cancel: cancel,
+		powerRefresh: make(chan struct{}, 1)}, peer
 }
 
 func TestPowerControlDispatch(t *testing.T) {
@@ -42,6 +44,7 @@ func TestPowerControlDispatch(t *testing.T) {
 		{bmc.PowerOn, 1},
 		{bmc.PowerCycle, 2},
 		{bmc.PowerReset, 3},
+		{bmc.PowerSoftOff, 5},
 	} {
 		t.Run(string(tt.action), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -68,11 +71,15 @@ func TestPowerControlDispatch(t *testing.T) {
 				synctest.Wait()
 				select {
 				case err := <-done:
-					if err != nil {
-						t.Fatal(err)
-					}
+					t.Fatalf("command returned without a BMC result: %v", err)
 				default:
-					t.Fatal("dispatch did not return after exactly one packet without a reply")
+				}
+				powerReadLoop(t, c)
+				if _, err := peer.Write(powerPacket(36, 0xab00, []byte{1})); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-done; err != nil {
+					t.Fatal(err)
 				}
 			})
 		})
@@ -80,24 +87,20 @@ func TestPowerControlDispatch(t *testing.T) {
 }
 
 func TestPowerControlRejectsUnsupportedActions(t *testing.T) {
-	for _, action := range []bmc.PowerAction{"invalid", bmc.PowerSoftOff} {
-		t.Run(string(action), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				c, _ := powerPipe(t)
-				done := make(chan error, 1)
-				go func() { done <- c.PowerControl(action) }()
-				synctest.Wait()
-				select {
-				case err := <-done:
-					if err == nil {
-						t.Fatalf("accepted power action %q", action)
-					}
-				default:
-					t.Fatalf("power action %q attempted to write to the IVTP connection", action)
-				}
-			})
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c, _ := powerPipe(t)
+		done := make(chan error, 1)
+		go func() { done <- c.PowerControl("invalid") }()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("accepted invalid power action")
+			}
+		default:
+			t.Fatal("invalid power action attempted to write to IVTP")
+		}
+	})
 }
 
 type powerWriteFault struct {
@@ -178,18 +181,209 @@ func TestPowerPartialWriteInvalidatesIVTP(t *testing.T) {
 	}
 }
 
-func TestPowerPacketsAreIgnoredBetweenVideoFragments(t *testing.T) {
-	c, _ := powerPipe(t)
-	c.reader = bufio.NewReader(bytes.NewReader(bytes.Join([][]byte{
-		fakeIVTP(25, []byte("\x00\x00first")),
-		powerPacket(34, 1, nil),
-		powerPacket(36, 0, []byte{1, 2, 3}),
-		fakeIVTP(25, []byte("\x01\x80last")),
-	}, nil)))
-	if frame, err := c.ReadFrame(); err != nil || string(frame) != "firstlast" {
-		t.Fatalf("frame = %q, err = %v", frame, err)
+func powerReadLoop(t *testing.T, c *Client) <-chan []byte {
+	t.Helper()
+	frames := make(chan []byte, 1)
+	go func() {
+		defer close(frames)
+		for {
+			frame, err := c.ReadFrame()
+			if err != nil {
+				return
+			}
+			frames <- frame
+		}
+	}()
+	return frames
+}
+
+func assertPowerState(t *testing.T, c *Client, want string) {
+	t.Helper()
+	reader, ok := any(c).(bmc.PowerReader)
+	if !ok {
+		t.Fatal("AMI console does not expose power state")
 	}
-	if _, ok := any(c).(bmc.PowerReader); ok {
-		t.Fatal("AMI must leave power state to the shared UNKNOWN default")
+	if got, _ := reader.PowerState(); got != want {
+		t.Fatalf("power state = %q, want %q", got, want)
+	}
+}
+
+func assertPowerPacket(t *testing.T, peer net.Conn, opcode, status byte) {
+	t.Helper()
+	if err := peer.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var packet [8]byte
+	if _, err := io.ReadFull(peer, packet[:]); err != nil {
+		t.Fatalf("read opcode %d: %v", opcode, err)
+	}
+	if want := [8]byte{opcode, 0, 0, 0, 0, 0, status, 0}; packet != want {
+		t.Fatalf("packet = %x, want %x", packet, want)
+	}
+}
+
+func TestPowerStateBetweenVideoFragments(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, peer := powerPipe(t)
+		frames := powerReadLoop(t, c)
+		assertPowerState(t, c, "UNKNOWN")
+		for _, tt := range []struct {
+			raw  []byte
+			want string
+		}{
+			{fakeIVTP(25, []byte("\x00\x00first")), "UNKNOWN"},
+			{powerPacket(34, 0xab01, []byte{0}), "ON"},
+			{powerPacket(36, 0xab00, []byte{0}), "ON"},
+			{powerPacket(34, 0xab00, []byte{1}), "OFF"},
+			{powerPacket(36, 0xab01, []byte{1}), "OFF"},
+			{powerPacket(34, 0xab02, []byte{1}), "UNKNOWN"},
+		} {
+			if _, err := peer.Write(tt.raw); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			assertPowerState(t, c, tt.want)
+		}
+		if _, err := peer.Write(fakeIVTP(25, []byte("\x01\x80last"))); err != nil {
+			t.Fatal(err)
+		}
+		if frame := <-frames; string(frame) != "firstlast" {
+			t.Fatalf("frame = %q", frame)
+		}
+		if _, err := peer.Write(powerPacket(34, 1, nil)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		assertPowerState(t, c, "ON")
+		_ = peer.Close()
+		<-frames
+		assertPowerState(t, c, "UNKNOWN")
+	})
+}
+
+func TestPowerStatusRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, peer := powerPipe(t)
+		go c.keepAlive()
+		powerReadLoop(t, c)
+		assertPowerPacket(t, peer, 34, 0)
+		if _, err := peer.Write(powerPacket(34, 1, nil)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		assertPowerState(t, c, "ON")
+
+		done := make(chan error, 1)
+		go func() { done <- c.PowerControl(bmc.PowerReset) }()
+		assertPowerPacket(t, peer, 35, 3)
+		assertPowerPacket(t, peer, 34, 0)
+		if _, err := peer.Write(powerPacket(36, 0xab07, []byte{0})); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err == nil || !strings.Contains(err.Error(), "7") {
+			t.Fatalf("command result = %v, want BMC failure code 7", err)
+		}
+		time.Sleep(time.Second)
+		assertPowerPacket(t, peer, 34, 0)
+		c.cancel()
+		assertPowerState(t, c, "UNKNOWN")
+	})
+}
+
+func TestPowerPollAndStaleness(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, peer := powerPipe(t)
+		go c.keepAlive()
+		powerReadLoop(t, c)
+		assertPowerPacket(t, peer, 34, 0)
+		if _, err := peer.Write(powerPacket(34, 1, nil)); err != nil {
+			t.Fatal(err)
+		}
+		for _, second := range []int{5, 10, 15, 20, 25, 30} {
+			time.Sleep(5 * time.Second)
+			if second%15 == 0 {
+				// Status and keepalive timers can fire in either order.
+				var packets [16]byte
+				if _, err := io.ReadFull(peer, packets[:]); err != nil {
+					t.Fatal(err)
+				}
+				a, b := packets[:8], packets[8:]
+				if a[0] == 57 {
+					a, b = b, a
+				}
+				if !bytes.Equal(a, []byte{34, 0, 0, 0, 0, 0, 0, 0}) ||
+					!bytes.Equal(b, []byte{57, 0, 0, 0, 0, 0, 0, 0}) {
+					t.Fatalf("periodic packets = %x", packets)
+				}
+			} else {
+				assertPowerPacket(t, peer, 57, 0)
+			}
+			if err := peer.SetReadDeadline(time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			if second == 15 {
+				assertPowerState(t, c, "ON")
+			}
+		}
+		assertPowerState(t, c, "UNKNOWN")
+	})
+}
+
+func TestPowerMissingReplyAndCancellation(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		want error
+	}{
+		{"timeout", context.DeadlineExceeded},
+		{"canceled", context.Canceled},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, peer := powerPipe(t)
+				powerReadLoop(t, c)
+				done := make(chan error, 1)
+				go func() { done <- c.PowerControl(bmc.PowerReset) }()
+				assertPowerPacket(t, peer, 35, 3)
+				if tt.want == context.Canceled {
+					c.cancel()
+				}
+				if err := <-done; !errors.Is(err, tt.want) {
+					t.Fatalf("command result = %v, want %v", err, tt.want)
+				}
+				if tt.want == context.DeadlineExceeded {
+					go func() { done <- c.PowerControl(bmc.PowerOff) }()
+					synctest.Wait()
+					select {
+					case err := <-done:
+						if err == nil {
+							t.Fatal("accepted another command while a reply was outstanding")
+						}
+					default:
+						t.Fatal("another command attempted a write while a reply was outstanding")
+					}
+				}
+				if err := peer.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+					t.Fatal(err)
+				}
+				var extra [1]byte
+				if n, _ := peer.Read(extra[:]); n != 0 {
+					t.Fatalf("unexpected command retry: %x", extra)
+				}
+				if tt.want == context.DeadlineExceeded {
+					if _, err := peer.Write(powerPacket(36, 0, nil)); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					go func() { done <- c.PowerControl(bmc.PowerOff) }()
+					assertPowerPacket(t, peer, 35, 0)
+					if _, err := peer.Write(powerPacket(36, 0, nil)); err != nil {
+						t.Fatal(err)
+					}
+					if err := <-done; err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		})
 	}
 }

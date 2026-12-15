@@ -48,7 +48,7 @@ func discard(r io.Reader, n int) error {
 	return err
 }
 
-func readFrame(r io.Reader) ([]byte, error) {
+func readFrame(r io.Reader, onPower func(op uint16, status byte)) ([]byte, error) {
 	var frame []byte
 	var next int
 	active := false
@@ -60,6 +60,11 @@ func readFrame(r io.Reader) ([]byte, error) {
 		switch op {
 		case opStop:
 			return nil, fmt.Errorf("BMC stopped the IVTP session (status %d)", status)
+		case opPowerStatus, opPowerReply:
+			if err := discard(r, size); err != nil {
+				return nil, err
+			}
+			onPower(op, byte(status))
 		case opFragment:
 			if size < 2 {
 				return nil, errors.New("truncated IVTP fragment number")
@@ -97,7 +102,6 @@ func readFrame(r io.Reader) ([]byte, error) {
 			}
 			next++
 		default:
-			// This includes power status and control replies: their formats are unverified.
 			if err := discard(r, size); err != nil {
 				return nil, err
 			}

@@ -28,7 +28,6 @@ type SessionState struct {
 	VirtualMedia string  `json:"virtual_media"`
 	// Nonempty reasons describe unavailable client actions, not hardware capabilities.
 	USBResetUnavailable string `json:"usb_reset_unavailable,omitempty"`
-	SoftOffUnavailable  string `json:"soft_off_unavailable,omitempty"`
 }
 
 // PowerAction represents a chassis power command

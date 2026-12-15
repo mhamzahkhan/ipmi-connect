@@ -48,6 +48,12 @@ type Client struct {
 	sequence  uint32
 	width     int
 	height    int
+
+	powerMu      sync.Mutex
+	powerStatus  byte
+	powerSeen    time.Time
+	powerReply   chan byte
+	powerRefresh chan struct{}
 }
 
 var _ bmc.Console = (*Client)(nil)
@@ -77,7 +83,7 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	life, cancel := context.WithCancel(ctx)
 	c := &Client{
 		net: conn, reader: bufio.NewReader(conn), web: web, ctx: life, cancel: cancel,
-		width: 1024, height: 768,
+		width: 1024, height: 768, powerRefresh: make(chan struct{}, 1),
 	}
 	stopSetup := context.AfterFunc(setup, func() { _ = bmc.CloseChannel(conn) })
 	err = c.handshake(o.User)
@@ -171,10 +177,14 @@ func (c *Client) keepAlive() {
 	stop := context.AfterFunc(c.ctx, func() { _ = bmc.CloseChannel(c.net) })
 	defer func() {
 		stop()
+		c.cancel()
 		_ = bmc.CloseChannel(c.net)
 	}()
 	ticker := time.NewTicker(keepAliveAt)
 	defer ticker.Stop()
+	powerPoll := time.NewTimer(0)
+	defer powerPoll.Stop()
+	var followUntil time.Time
 	for {
 		select {
 		case <-c.ctx.Done():
@@ -183,6 +193,18 @@ func (c *Client) keepAlive() {
 			if c.send(opKeepAlive, nil) != nil {
 				return
 			}
+		case <-c.powerRefresh:
+			followUntil = time.Now().Add(powerFollowFor)
+			powerPoll.Reset(0)
+		case <-powerPoll.C:
+			if c.send(opPowerStatus, nil) != nil {
+				return
+			}
+			interval := powerPollInterval
+			if time.Now().Before(followUntil) {
+				interval = powerFollowInterval
+			}
+			powerPoll.Reset(interval)
 		}
 	}
 }
@@ -191,9 +213,12 @@ func (c *Client) keepAlive() {
 func (c *Client) ReadFrame() ([]byte, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	frame, err := readFrame(c.reader)
+	frame, err := readFrame(c.reader, c.handlePowerPacket)
 	if ctxErr := c.ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
+	}
+	if err != nil {
+		c.cancel()
 	}
 	return frame, err
 }
