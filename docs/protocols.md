@@ -176,6 +176,11 @@ The command bytes drive one cursor across the picture, row by row, with no row b
 
 A *run* is the command's low 5 bits, extended by up to four following bytes that carry the same top three bits, 5 bits each, least significant first. In the two 7-bit modes every run has 2 added.
 
+**Virtual media.** It uses the same path as the C6220. The one-time credentials come from 0x0427 / 0x8434 on the control channel, and the AVMP channel (APCP mode 2, version 0.0) opens on `kmport`. Login, drive info, CD mapping and reads are unchanged. Two differences:
+
+- The BMC sends heartbeats (0x0400 or 0x8400), some framed with `APCP` instead of `AVMP` (same layout). The client answers each one with a heartbeat.
+- While the iDRAC's virtual media attach mode (`iDRAC.VirtualMedia.Attached`) is `Detached`, VDISK_INFO lists its drives with type 0, and nothing can be mapped. Set it to `Attached` or `AutoAttach`. In Auto-attach mode the first VDISK_INFO of a session can still show type 0, before the drives appear.
+
 ---
 
 ## 2. Supermicro ATEN iKVM (modified RFB, port 5900)
