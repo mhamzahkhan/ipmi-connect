@@ -8,10 +8,16 @@ import (
 	"time"
 )
 
-// LegacyTLSConfig returns a *tls.Config tuned for ancient BMCs (TLS 1.0, permissive ciphers)
-func LegacyTLSConfig() *tls.Config {
+// TLSPolicy returns the client TLS configuration for one of a BMC's endpoints: "https" for its
+// web server, "kvm" for its KVM port. The CLI builds one from the trust store
+// (internal/trust), which verifies or pins the certificate.
+type TLSPolicy func(endpoint string) *tls.Config
+
+// UnverifiedTLS is a TLSPolicy that accepts any certificate, with TLS 1.0 and permissive
+// ciphers, for tests against in-process fakes. Never use it against a real BMC.
+func UnverifiedTLS(string) *tls.Config {
 	return &tls.Config{
-		InsecureSkipVerify: true,
+		InsecureSkipVerify: true, //nolint:gosec // test fakes only
 		MinVersion:         tls.VersionTLS10,
 		MaxVersion:         tls.VersionTLS12,
 		CipherSuites: []uint16{
@@ -29,10 +35,11 @@ func LegacyTLSConfig() *tls.Config {
 	}
 }
 
-// NewLegacyHTTPClient returns an *http.Client configured with legacy TLS, timeouts, and cookie jar
-func NewLegacyHTTPClient(timeout time.Duration) *http.Client {
+// NewHTTPClient returns an *http.Client for a BMC's web server with tlsConfig, timeouts and a
+// cookie jar.
+func NewHTTPClient(timeout time.Duration, tlsConfig *tls.Config) *http.Client {
 	transport := &http.Transport{
-		TLSClientConfig: LegacyTLSConfig(),
+		TLSClientConfig: tlsConfig,
 		DialContext: (&net.Dialer{
 			Timeout:   5 * time.Second,
 			KeepAlive: 30 * time.Second,

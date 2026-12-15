@@ -2,6 +2,7 @@ package dell
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -70,7 +71,7 @@ func TestConnectControlSkipsPacketsBeforeLoginResponse(t *testing.T) {
 		_, _ = conn.Write(loginResponse(0, 0xCAFEF00D))
 		time.Sleep(200 * time.Millisecond)
 	})
-	c := &Client{Host: host, VPort: port, UserTokenStr: "1", PassTokenStr: "2"}
+	c := &Client{Host: host, VPort: port, AllowPlainKVM: true, UserTokenStr: "1", PassTokenStr: "2"}
 	defer c.Close()
 
 	if err := c.ConnectControl(); err != nil {
@@ -86,7 +87,7 @@ func TestConnectControlReportsRejectedLogin(t *testing.T) {
 		_, _ = io.ReadFull(conn, make([]byte, controlAuthLen))
 		_, _ = conn.Write(loginResponse(2, 0))
 	})
-	c := &Client{Host: host, VPort: port}
+	c := &Client{Host: host, VPort: port, AllowPlainKVM: true}
 
 	if err := c.ConnectControl(); err == nil {
 		t.Fatal("want error for login status 2")
@@ -105,7 +106,7 @@ func TestConnectControlTimesOutOnSilentBMC(t *testing.T) {
 		_, _ = io.ReadFull(conn, make([]byte, controlAuthLen))
 		time.Sleep(2 * time.Second) // never answer
 	})
-	c := &Client{Host: host, VPort: port}
+	c := &Client{Host: host, VPort: port, AllowPlainKVM: true}
 
 	start := time.Now()
 	err := c.ConnectControl()
@@ -123,7 +124,7 @@ func TestConnectVideoTimesOutOnSilentBMC(t *testing.T) {
 	t.Cleanup(func() { apcpHandshakeTimeout = old })
 
 	host, port := fakeAPCP(t, func(conn net.Conn) { time.Sleep(2 * time.Second) })
-	c := &Client{Host: host, VPort: port}
+	c := &Client{Host: host, VPort: port, AllowPlainKVM: true}
 
 	start := time.Now()
 	if err := c.ConnectVideo(); err == nil {
@@ -140,10 +141,20 @@ func TestConnectVideoAcceptsZeroMagicAuthReply(t *testing.T) {
 		_, _ = conn.Write(zeroMagicPacket(pktVideoAuthResp, make([]byte, 8)))
 		time.Sleep(200 * time.Millisecond)
 	})
-	c := &Client{Host: host, VPort: port}
+	c := &Client{Host: host, VPort: port, AllowPlainKVM: true}
 	defer c.Close()
 
 	if err := c.ConnectVideo(); err != nil {
 		t.Fatalf("ConnectVideo: %v", err)
+	}
+}
+
+func TestConnectControlRefusesAChannelWithoutTLS(t *testing.T) {
+	host, port := fakeAPCP(t, func(net.Conn) {})
+	c := &Client{Host: host, VPort: port, UserTokenStr: "1", PassTokenStr: "2"}
+	defer c.Close()
+
+	if err := c.ConnectControl(); !errors.Is(err, ErrPlainAPCP) {
+		t.Fatalf("ConnectControl = %v, want ErrPlainAPCP", err)
 	}
 }

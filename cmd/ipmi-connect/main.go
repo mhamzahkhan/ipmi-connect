@@ -44,6 +44,29 @@ func main() {
 		log.Printf("Ignoring --port: BMC ports are fixed by each vendor's protocol. Use --web-port for the local console.")
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// After the first Ctrl+C, restore default handling so a second one exits immediately, even
+	// while setup is blocked on the network or the trust question.
+	go func() {
+		<-ctx.Done()
+		log.Printf("[Signal] Caught shutdown signal, cleaning up BMC session (Ctrl+C again to force quit)...")
+		stop()
+	}()
+
+	// Settle trust in the BMC's certificate before asking for, or sending, any credential.
+	policy, err := newTrustPolicy(openTrustStore(), opts.Host, opts)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	if err := checkTrust(ctx, policy, opts.Host, askOnTerminal(ctx)); err != nil {
+		if ctx.Err() != nil {
+			return // interrupted at the question; nothing to clean up yet
+		}
+		log.Fatalf("[Trust] %v", err)
+	}
+	tlsPolicy := tlsPolicyFor(policy, opts.Host)
+
 	user, password, err := resolveCredentials(opts, os.Getenv, bmc.ReadPassword)
 	if err != nil {
 		log.Fatalf("Error reading password: %v", err)
@@ -52,7 +75,7 @@ func main() {
 	targetType := bmc.TargetType(strings.ToLower(opts.Type))
 	if targetType == bmc.TargetAuto {
 		log.Printf("[Probe] Detecting BMC vendor for %s...", opts.Host)
-		targetType = detectVendor(opts.Host)
+		targetType = detectVendor(opts.Host, tlsPolicy)
 		log.Printf("[Probe] Target identified as: %s", strings.ToUpper(string(targetType)))
 	}
 
@@ -65,24 +88,16 @@ func main() {
 		ScreenHeight: 768,
 	})
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	// After the first Ctrl+C, restore default handling so a second one exits immediately, even
-	// while setup is blocked on the network.
-	go func() {
-		<-ctx.Done()
-		log.Printf("[Signal] Caught shutdown signal, cleaning up BMC session (Ctrl+C again to force quit)...")
-		stop()
-	}()
+	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
 
 	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
 
 	var logout func()
 	switch targetType {
 	case bmc.TargetDell:
-		logout = runDell(ctx, server, opts.Host, user, password)
+		logout = runDell(ctx, server, opts.Host, user, password, tlsPolicy, opts.AllowInsecureChannels)
 	case bmc.TargetSupermicro:
-		logout = runSupermicro(ctx, server, opts.Host, user, password)
+		logout = runSupermicro(ctx, server, opts.Host, user, password, tlsPolicy)
 	default:
 		log.Fatalf("Unknown or unsupported target type: %s", targetType)
 	}

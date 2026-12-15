@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
+	"github.com/mhamzahkhan/ipmi-connect/internal/trust"
 	"github.com/mhamzahkhan/ipmi-connect/internal/vmedia"
 )
 
@@ -47,9 +48,10 @@ var inBandPower = map[bmc.PowerAction]byte{
 // Client keeps a Supermicro KVM session up, reconnecting with a fresh one-time ticket as needed,
 // and implements bmc.Console on whichever session is current.
 type Client struct {
-	host string
-	web  *WebSession
-	dial func(ctx context.Context, addr string) (net.Conn, error)
+	host      string
+	tlsPolicy bmc.TLSPolicy
+	web       *WebSession
+	dial      func(ctx context.Context, addr string) (net.Conn, error)
 
 	// Retry and handshake timing; fields so tests can shorten them.
 	retryMin, reclaimDelay, reclaimWindow, handshakeWait time.Duration
@@ -63,13 +65,15 @@ type Client struct {
 	*vmedia.Manager
 }
 
-// NewClient prepares a client; call Login, then Run.
-func NewClient(host, user, password string) *Client {
+// NewClient prepares a client; call Login, then Run. tlsPolicy decides which certificates the
+// web server and the "KVM SSL" port may present.
+func NewClient(host, user, password string, tlsPolicy bmc.TLSPolicy) *Client {
 	c := &Client{
-		host:     host,
-		web:      NewWebSession(host, user, password),
-		stopped:  make(chan struct{}),
-		retryMin: reconnectMin, reclaimDelay: reclaimDelay, reclaimWindow: reclaimWindow,
+		host:      host,
+		tlsPolicy: tlsPolicy,
+		web:       NewWebSession(host, user, password, tlsPolicy),
+		stopped:   make(chan struct{}),
+		retryMin:  reconnectMin, reclaimDelay: reclaimDelay, reclaimWindow: reclaimWindow,
 		handshakeWait: handshakeTimeout,
 		dial: func(ctx context.Context, addr string) (net.Conn, error) {
 			d := net.Dialer{Timeout: dialTimeout}
@@ -109,6 +113,12 @@ func (c *Client) Run(ctx context.Context, sink Sink) {
 		started := time.Now()
 		hadControl, err := c.serveOnce(ctx, sink, time.Now().Before(reclaimUntil))
 		if ctx.Err() != nil {
+			return
+		}
+		if trust.IsTrustError(err) {
+			// Retrying cannot help: the user has to decide about the certificate.
+			log.Printf("[Supermicro] KVM stopped: %v", err)
+			sink.SetStatus("KVM certificate not trusted; see the log")
 			return
 		}
 		var wait time.Duration
@@ -165,7 +175,7 @@ func (c *Client) serveOnce(ctx context.Context, sink Sink, reclaim bool) (hadCon
 	if ticket.TLS {
 		// "KVM SSL" firmware: the ticket names a TLS port (3520 by default) that carries the
 		// same RFB dialogue inside TLS. The plain port stays open on such firmware too.
-		tconn := tls.Client(conn, bmc.LegacyTLSConfig())
+		tconn := tls.Client(conn, c.tlsPolicy("kvm"))
 		if err := tconn.HandshakeContext(ctx); err != nil {
 			_ = conn.Close()
 			return false, fmt.Errorf("KVM port %d TLS handshake: %w", ticket.Port, err)

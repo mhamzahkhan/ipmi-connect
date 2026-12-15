@@ -39,6 +39,13 @@ func TestParseArgs(t *testing.T) {
 		{"invalid web port keeps default", []string{"h", "--web-port", "abc"}, with(func(o *options) { o.Host = "h" })},
 		{"--port value is consumed, not taken as host", []string{"--port", "623", "h"}, with(func(o *options) { o.Host, o.PortIgnored = "h", true })},
 		{"--port= is noted as ignored", []string{"h", "--port=623"}, with(func(o *options) { o.Host, o.PortIgnored = "h", true })},
+		{
+			"trust flags, fingerprint repeatable",
+			[]string{"h", "--trust-fingerprint", "AA:BB", "--trust-fingerprint=CC", "--allow-legacy-tls", "--allow-insecure-channels"},
+			with(func(o *options) {
+				o.Host, o.TrustFingerprints, o.AllowLegacyTLS, o.AllowInsecureChannels = "h", []string{"AA:BB", "CC"}, true, true
+			}),
+		},
 		{"help", []string{"-h"}, with(func(o *options) { o.ShowHelp = true })},
 		{"version short", []string{"-v"}, with(func(o *options) { o.ShowVersion = true })},
 		{"version long", []string{"--version"}, with(func(o *options) { o.ShowVersion = true })},

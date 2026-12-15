@@ -68,7 +68,7 @@ func fakeControl(t *testing.T, c *Client, user, pass string) <-chan []byte {
 }
 
 func TestRequestVMCredentials(t *testing.T) {
-	c := NewClient("192.0.2.10", "root", "pw")
+	c := NewClient("192.0.2.10", "root", "pw", bmc.UnverifiedTLS)
 	requests := fakeControl(t, c, "719885386", "1649760492")
 
 	user, pass, err := c.requestVMCredentials(context.Background())
@@ -137,8 +137,9 @@ func avmpBMC(t *testing.T, released chan<- struct{}) func(conn net.Conn) {
 func TestVirtualMediaThroughTheControlChannel(t *testing.T) {
 	released := make(chan struct{}, 1)
 	host, port := fakeAPCP(t, avmpBMC(t, released))
-	c := NewClient(host, "root", "pw")
+	c := NewClient(host, "root", "pw", bmc.UnverifiedTLS)
 	c.KMPort = port
+	c.AllowPlainKVM = true // the fake offers no TLS
 	fakeControl(t, c, "719885386", "1649760492")
 
 	iso := filepath.Join(t.TempDir(), "test.iso")
@@ -166,7 +167,7 @@ func TestVirtualMediaThroughTheControlChannel(t *testing.T) {
 }
 
 func TestNoVirtualMediaAfterLogout(t *testing.T) {
-	c := NewClient("192.0.2.10", "root", "pw")
+	c := NewClient("192.0.2.10", "root", "pw", bmc.UnverifiedTLS)
 	c.loggingOut.Store(true)
 	if _, err := c.openVMedia(context.Background()); err == nil {
 		t.Error("opened a virtual media session during logout")

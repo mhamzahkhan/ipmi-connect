@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -74,21 +75,29 @@ func (c *Client) connectAPCPVersion(port int, mode, major, minor byte) (net.Conn
 	}
 
 	serverCaps := binary.BigEndian.Uint32(resp[14:18])
-	conn := net.Conn(rawConn)
-
-	if (serverCaps & 0x04) != 0 {
-		tlsConfig := bmc.LegacyTLSConfig()
-		tlsConfig.ServerName = c.Host
-		tlsConn := tls.Client(rawConn, tlsConfig)
-		if err := tlsConn.Handshake(); err != nil {
+	if serverCaps&apcpCapTLS == 0 {
+		if !c.AllowPlainKVM {
 			rawConn.Close()
-			return nil, bmc.FormatError("Dell APCP TLS handshake", err)
+			return nil, ErrPlainAPCP
 		}
-		conn = tlsConn
+		log.Printf("[Dell] WARNING: the BMC offers no TLS on port %d; this channel is unencrypted", port)
+		return rawConn, nil
 	}
 
-	return conn, nil
+	tlsConn := tls.Client(rawConn, c.tlsPolicy("kvm"))
+	if err := tlsConn.Handshake(); err != nil {
+		rawConn.Close()
+		return nil, bmc.FormatError("Dell APCP TLS handshake", err)
+	}
+	return tlsConn, nil
 }
+
+// apcpCapTLS is the capability bit for TLS in the APCP greeting reply.
+const apcpCapTLS = 0x04
+
+// ErrPlainAPCP means the BMC offered a KVM channel without TLS and AllowPlainKVM is off.
+var ErrPlainAPCP = errors.New("the BMC offers the KVM channel without encryption, which looks like " +
+	"someone in the network path removing it; use --allow-insecure-channels to connect anyway")
 
 // ConnectControl establishes Channel Mode 3 (Control/Auth) and performs cb authentication.
 func (c *Client) ConnectControl() error {

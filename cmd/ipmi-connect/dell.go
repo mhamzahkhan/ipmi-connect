@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 	"github.com/mhamzahkhan/ipmi-connect/internal/dell"
 	"github.com/mhamzahkhan/ipmi-connect/internal/dvc"
+	"github.com/mhamzahkhan/ipmi-connect/internal/trust"
 	"github.com/mhamzahkhan/ipmi-connect/internal/web"
 )
 
@@ -34,8 +36,9 @@ func nextBackoff(d time.Duration) time.Duration {
 
 // runDell logs in, opens both APCP channels, and starts the keepalive and video goroutines.
 // It returns the function that ends the BMC session.
-func runDell(ctx context.Context, server *web.Server, host, user, password string) (logout func()) {
-	client := dell.NewClient(host, user, password)
+func runDell(ctx context.Context, server *web.Server, host, user, password string, tlsPolicy bmc.TLSPolicy, allowPlainKVM bool) (logout func()) {
+	client := dell.NewClient(host, user, password, tlsPolicy)
+	client.AllowPlainKVM = allowPlainKVM
 	server.Console = client
 
 	server.StateMu.Lock()
@@ -176,6 +179,9 @@ func streamDellVideo(ctx context.Context, srv *web.Server, client *dell.Client) 
 			frames.take() // a partial frame would decode as garbage
 			dvcDecoder.DropPartialFrame()
 			if !reconnectDell(ctx, client) {
+				if ctx.Err() == nil {
+					srv.SetStatus("KVM stopped: the BMC's channel is not trusted; see the log")
+				}
 				return
 			}
 			// Blocks decoded before the drop may be stale or damaged: start from a full frame.
@@ -228,8 +234,9 @@ func sendDVC(srv *web.Server, decoder *dvc.Decoder, pkt *dell.VideoPacket, decod
 	}
 }
 
-// reconnectDell retries with exponential backoff until the channels are back or ctx is
-// cancelled (returns false).
+// reconnectDell retries with exponential backoff until the channels are back (true), ctx is
+// cancelled, or the failure is one retrying cannot fix: an untrusted certificate or a KVM port
+// without TLS, which need the user's decision (false).
 func reconnectDell(ctx context.Context, client *dell.Client) bool {
 	delay := dellReconnectDelay
 	for {
@@ -239,6 +246,10 @@ func reconnectDell(ctx context.Context, client *dell.Client) bool {
 		case <-time.After(delay):
 		}
 		if err := client.Reconnect(); err != nil {
+			if trust.IsTrustError(err) || errors.Is(err, dell.ErrPlainAPCP) {
+				log.Printf("[Dell] KVM stopped: %v", err)
+				return false
+			}
 			delay = nextBackoff(delay)
 			log.Printf("[Dell] Reconnection attempt failed: %v; retrying in %v", err, delay)
 			continue

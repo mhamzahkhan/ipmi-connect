@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 )
 
 func TestIsIDRAC(t *testing.T) {
@@ -42,7 +44,7 @@ func TestIsIDRAC(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			if got := isIDRAC(srv.Listener.Addr().String()); got != tt.want {
+			if got := isIDRAC(srv.Listener.Addr().String(), bmc.UnverifiedTLS); got != tt.want {
 				t.Errorf("isIDRAC = %v, want %v", got, tt.want)
 			}
 		})

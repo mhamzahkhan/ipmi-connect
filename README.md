@@ -73,6 +73,18 @@ The console runs at `http://127.0.0.1:8080` (or the next free port). The vendor 
 
 Prefer the environment variable or the prompt over `-p`, because flags are visible in the process list.
 
+### First run: trusting the BMC
+
+The first time you connect to a BMC, ipmi-connect shows its certificate (subject, issuer, validity and SHA-256 fingerprint) and asks whether to trust it, before any password is sent. These BMCs use self-signed certificates and only speak TLS 1.0, so the same question covers allowing obsolete TLS for that BMC. A yes is saved in `trust.json` under your config directory (`~/.config/ipmi-connect/` on Linux, `~/Library/Application Support/ipmi-connect/` on macOS) and later runs do not ask. If the certificate changes, ipmi-connect refuses to connect and prints the new fingerprint.
+
+For unattended runs, where there is no terminal to answer on, pass the decision on the command line:
+
+```bash
+ipmi-connect 192.0.2.10 --trust-fingerprint 3F:A2:...:9C --allow-legacy-tls   # the SHA-256 the first run printed
+```
+
+`--trust-fingerprint` (repeatable) pins a certificate and saves it; for a web certificate that changed it replaces the old pin, so the old certificate is no longer trusted. `--allow-legacy-tls` allows obsolete TLS for that run only. `--allow-insecure-channels` accepts a Dell KVM port that offers no TLS: the BMC normally offers it, so ipmi-connect refuses a channel without it, because that is what someone in the network path removing TLS would look like.
+
 Press Ctrl+C to exit. ipmi-connect logs out of the BMC first, because the Dell allows only **one** console session; an unclean exit locks you out until the BMC times the session out.
 
 ## Use at your own risk
@@ -85,8 +97,8 @@ Be aware that it can power-cycle and reset servers, and that virtual media can w
 
 These BMCs predate modern TLS, so use ipmi-connect on a trusted management network.
 
-- BMC certificates are not verified. The BMCs use self-signed certificates and TLS 1.0, so the client accepts any certificate. Someone who can intercept traffic between you and the BMC could see the web login, which carries your password.
-- Supermicro KVM and virtual media are not encrypted on most firmware. The screen and keystrokes travel in plain RFB unless the firmware's "KVM SSL" option is on, in which case the KVM session runs inside TLS (certificate not verified); virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
+- BMC certificates are pinned on first use (see [First run](#first-run-trusting-the-bmc)), so a different certificate later is refused. The first connection is only as safe as your check of the fingerprint. Many BMCs ship the same factory certificate: every Dell C6220 I've tested presents Avocent's, whose private key is in the firmware, so a pin on it proves less than a pin on a certificate generated per BMC. The TLS is still 1.0 with old ciphers.
+- Supermicro KVM and virtual media are not encrypted on most firmware. The screen and keystrokes travel in plain RFB unless the firmware's "KVM SSL" option is on, in which case the KVM session runs inside TLS (checked against the same pins); virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
 - The local console listens on 127.0.0.1 only. API and WebSocket requests need a per-run token, obtained through the one-time code in the launch link, and cross-site requests are refused.
 
 ## How it was built
@@ -139,6 +151,7 @@ PRs are welcome, and you don't need my hardware to send one. Support for other b
 - [REA](https://github.com/morluto/rea), the agent-driven reverse-engineering toolkit used to work out the protocols
 - Eclypsium's [USBAnywhere](https://github.com/eclypsium/USBAnywhere) research, whose published Supermicro virtual media capture gave the test vectors
 - ASPEED's [aspeed_codec](https://github.com/AspeedTech-BMC/aspeed_codec), the reference video decoder the Go decoder is ported from
+- [a5m0](https://github.com/a5m0)'s [fork](https://github.com/a5m0/ipmi-connect), source of the certificate pinning, fuzz targets, hardening fixes, the docked type-text panel and other improvements
 - The projects in [Similar projects](#similar-projects), used as references to cross-check protocol details (no code was copied)
 - Libraries: [coder/websocket](https://github.com/coder/websocket), [go-diskfs](https://github.com/diskfs/go-diskfs) and [golang.org/x/term](https://pkg.go.dev/golang.org/x/term)
 
