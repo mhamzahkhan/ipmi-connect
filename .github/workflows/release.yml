@@ -38,7 +38,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          # semantic-release pushes with GITHUB_TOKEN itself; nothing else needs the token.
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -52,16 +53,11 @@ jobs:
           node-version: 26
 
       - name: Install semantic-release dependencies
-        run: |
-          npm install --no-save \
-            semantic-release@^24.2.3 \
-            @semantic-release/changelog@^6.0.3 \
-            @semantic-release/git@^10.0.1 \
-            @semantic-release/exec@^6.0.3 \
-            @semantic-release/github@^11.0.1 \
-            conventional-changelog-conventionalcommits@^8.0.0
+        # Locked in .github/release/package-lock.json, with no install scripts, because this job
+        # holds a write token.
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix .github/release
 
       - name: Run semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release
+        run: .github/release/node_modules/.bin/semantic-release
