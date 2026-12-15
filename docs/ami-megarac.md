@@ -1,8 +1,9 @@
-# Lenovo RD450X (AMI MegaRAC)
+# AMI MegaRAC (IVTP/IUSB)
 
-The RD450X uses IVTP for console video and HID input, and IUSB for virtual
-media. `--type ami` selects it explicitly. Auto-detection checks TCP 7582 before
-Dell's TCP 7578; a plaintext-only AMI KVM needs explicit selection.
+This backend targets AMI MegaRAC firmware that uses IVTP for console video
+and HID input and IUSB for virtual media on the ports below. `--type ami`
+selects it explicitly. Auto-detection checks TCP 7582 before Dell's TCP 7578;
+a plaintext-only AMI KVM needs explicit selection.
 
 | Endpoint | Default (TLS) | Plaintext port (when permitted) |
 | :--- | ---: | ---: |
@@ -60,9 +61,12 @@ can be modified. ISO media is always read-only. A guest eject is acknowledged
 before the drive socket is closed; the browser's eject action closes its
 socket directly.
 
-## Verification
+## Compatibility and verification
 
+The Lenovo RD450X was the reference board for the protocol and codec behavior.
+Its reference configuration advertises TLS for IVTP and plaintext for IUSB.
 This integration was exercised against in-process HTTPS, IVTP and IUSB peers
-and synthetic ASPEED video. It has not been exercised on an RD450X BMC.
+and synthetic ASPEED video. It has not been exercised on live hardware, and
+other MegaRAC firmware may use different protocols or ports.
 Chassis power support is pending; media USB reset and separately encrypted
 AMI video payloads are unsupported.

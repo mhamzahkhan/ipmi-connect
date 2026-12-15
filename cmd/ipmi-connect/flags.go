@@ -32,7 +32,7 @@ const defaultWebPort = 8080
 
 func printUsage() {
 	fmt.Fprintf(os.Stderr, "Usage: %s <host> [options]\n\n", os.Args[0])
-	fmt.Fprintf(os.Stderr, "Browser KVM console for legacy Dell (Avocent), Supermicro (ATEN) and Lenovo RD450X (AMI) BMCs.\n\n")
+	fmt.Fprintf(os.Stderr, "Browser KVM console for legacy Dell (Avocent), Supermicro (ATEN) and AMI MegaRAC (IVTP/IUSB) BMCs.\n\n")
 	fmt.Fprintf(os.Stderr, "Options:\n")
 	fmt.Fprintf(os.Stderr, "  -u, --user <username>     BMC username (default: $%s, else root)\n", envUser)
 	fmt.Fprintf(os.Stderr, "  -p, --pass <password>     BMC password (default: $%s, else prompted).\n", envPassword)
@@ -51,6 +51,7 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  %s 192.0.2.10                       # prompts for the root password\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s 192.0.2.10 -u admin --no-browser\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s=... %s 192.0.2.20 --type supermicro\n", envPassword, os.Args[0])
+	fmt.Fprintf(os.Stderr, "  %s 192.0.2.40 --type ami -u admin --allow-insecure-channels\n", os.Args[0])
 }
 
 // parseArgs accepts single- and double-dash flags, with values either as the next

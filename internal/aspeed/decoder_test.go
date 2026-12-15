@@ -66,7 +66,7 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestAMIQuantizersMatchRD450XReference(t *testing.T) {
+func TestAMIQuantizersMatchReference(t *testing.T) {
 	// All signed/scaled entries from the working Go reference, serialized
 	// as little-endian 32-bit words in selector order (luma, then chroma).
 	const want = "7d95cd57689ca9ecbffe173db5c19476442a7f1a4ca8d2b067645d2bd70dd842"

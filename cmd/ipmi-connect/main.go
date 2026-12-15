@@ -1,5 +1,5 @@
 // Command ipmi-connect is a browser-based replacement for the Java Web Start
-// KVM consoles shipped with legacy Dell (Avocent), Supermicro (ATEN) and Lenovo RD450X (AMI) BMCs.
+// KVM consoles on legacy Dell (Avocent), Supermicro (ATEN) and AMI MegaRAC (IVTP/IUSB) BMCs.
 package main
 
 import (

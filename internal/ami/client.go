@@ -1,4 +1,4 @@
-// Package ami implements the MegaRAC IVTP console on the Lenovo RD450X.
+// Package ami implements the IVTP console used by compatible AMI MegaRAC firmware.
 package ami
 
 import (

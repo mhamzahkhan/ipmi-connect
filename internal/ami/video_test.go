@@ -39,11 +39,11 @@ func TestVideoVQAndResolutionChange(t *testing.T) {
 	}
 }
 
-func TestVideoMatchesRD450XReference(t *testing.T) {
+func TestVideoMatchesAMIReference(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		raw  []byte
-		want string // SHA-256 of DecodeRGBA on the same input in rd450x-console
+		want string // SHA-256 of the reference decoder's RGBA output for the same input
 	}{
 		{
 			// JPEG block: zero DC in all channels; Cb has a single +31 AC at

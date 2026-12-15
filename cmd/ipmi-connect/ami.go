@@ -34,7 +34,9 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 	})
 	srv.Console = &amiConsole{client, media}
 	srv.StateMu.Lock()
-	srv.State.Model = "Lenovo RD450X (AMI MegaRAC)"
+	if srv.State.Model == "" {
+		srv.State.Model = "AMI MegaRAC"
+	}
 	srv.State.Authenticated = true
 	srv.State.USBResetUnsupported = true
 	srv.StateMu.Unlock()

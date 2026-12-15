@@ -1,6 +1,6 @@
 # ipmi-connect
 
-A browser console for old Dell (Avocent, iDRAC7 and iDRAC8), Supermicro (ATEN) and Lenovo RD450X (AMI MegaRAC) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab on supported boards.
+A browser console for legacy Dell (Avocent, iDRAC7 and iDRAC8), Supermicro (ATEN) and compatible AMI MegaRAC (IVTP/IUSB) server BMCs. One Go binary brings video, keyboard, mouse, power control and virtual media to a browser tab on supported boards.
 
 ![The ipmi-connect console showing a Linux host with a virtual CD attached](docs/images/console.png)
 
@@ -39,7 +39,7 @@ It has been tested on the three boards I own. Other BMCs running the same firmwa
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
-**Lenovo RD450X (AMI MegaRAC).** KVM, including keyboard, mouse and macros, and IUSB virtual media (read-only ISO, read-only or writable floppy/removable IMG) are implemented. The integration has been tested with local BMC fakes; it has not been verified on live hardware. Chassis power and virtual media USB reset are not implemented yet for this BMC. See [the RD450X notes](docs/lenovo-rd450x.md).
+**AMI MegaRAC (IVTP/IUSB).** This backend implements KVM (video, keyboard, mouse and macros) and virtual media (read-only ISO, read-only or writable floppy/removable IMG) for firmware that speaks the protocols described in the [AMI MegaRAC compatibility notes](docs/ami-megarac.md). Tests used local BMC fakes; hardware compatibility is unverified. Chassis power and virtual media USB reset are not implemented for this backend.
 
 A contributor has also tried these Supermicro boards. Login, live video and the keyboard worked on all of them; the ASPEED board is described in [docs/supermicro-aspeed.md](docs/supermicro-aspeed.md).
 
@@ -75,14 +75,14 @@ The console runs at `http://127.0.0.1:8080` (or the next free port). The vendor 
 
 Prefer the environment variable or the prompt over `-p`, because flags are visible in the process list.
 
-### Lenovo RD450X
+### AMI MegaRAC (IVTP/IUSB)
 
 ```bash
-ipmi-connect 192.0.2.40 --type ami -u admin
-ipmi-connect 192.0.2.40 --type ami -u admin --allow-insecure-channels
+ipmi-connect 192.0.2.40 --type ami -u admin   # require TLS for KVM and media
+ipmi-connect 192.0.2.40 --type ami -u admin --allow-insecure-channels   # permit advertised plaintext
 ```
 
-AMI always uses HTTPS for login and defaults to TLS for KVM and virtual media. With `--allow-insecure-channels`, KVM uses its plaintext port only when the launch JNLP says `-kvmsecure 0`; virtual media uses its plaintext ports only when it says `-vmsecure 0`. The services are independent: for example, the RD450X reference configuration uses TLS for KVM and plaintext for media. Missing or invalid settings keep TLS. Use `--type ami` if AMI KVM offers only plaintext because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
+AMI always uses HTTPS for login and defaults to TLS for KVM and virtual media. With `--allow-insecure-channels`, KVM uses its plaintext port only when the launch JNLP says `-kvmsecure 0`; virtual media uses its plaintext ports only when it says `-vmsecure 0`. The services are independent, so a BMC can use TLS for KVM and plaintext for media. Missing or invalid settings keep TLS. Use `--type ami` if AMI KVM offers only plaintext because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
 
 | Service | TLS port | Plaintext port |
 | :--- | ---: | ---: |
@@ -117,7 +117,7 @@ These BMCs predate modern TLS, so use ipmi-connect on a trusted management netwo
 
 - BMC certificates are pinned on first use (see [First run](#first-run-trusting-the-bmc)), so a different certificate later is refused. The first connection is only as safe as your check of the fingerprint. Many BMCs ship the same factory certificate: every Dell C6220 I've tested presents Avocent's, whose private key is in the firmware, so a pin on it proves less than a pin on a certificate generated per BMC. The TLS is still 1.0 with old ciphers.
 - Supermicro KVM and virtual media are not encrypted on most firmware. The screen and keystrokes travel in plain RFB unless the firmware's "KVM SSL" option is on, in which case the KVM session runs inside TLS (checked against the same pins); virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
-- AMI's plaintext flags expose the affected socket's session token and traffic to the network. By default AMI verifies each service certificate with the same trust policy as HTTPS.
+- Any AMI service using plaintext exposes its session token and traffic to the network. AMI verifies each TLS service certificate with the same trust policy as HTTPS.
 - The local console listens on 127.0.0.1 only. API and WebSocket requests need a per-run token, obtained through the one-time code in the launch link, and cross-site requests are refused.
 
 ## How it was built
@@ -178,4 +178,4 @@ PRs are welcome, and you don't need my hardware to send one. Support for other b
 
 Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The ASPEED video decoder in `internal/aspeed/` is ported from Aspeed's reference implementation and stays under the Mozilla Public License 2.0; see [internal/aspeed/LICENSE](internal/aspeed/LICENSE).
 
-ipmi-connect is an independent project, not affiliated with or endorsed by Dell, Vertiv (Avocent), ATEN, Supermicro, Lenovo, AMI or ASPEED. Their names are used only to describe compatibility; see [NOTICE](NOTICE) for the trademark details.
+ipmi-connect is an independent project, not affiliated with or endorsed by Dell, Vertiv (Avocent), ATEN, Supermicro, AMI or ASPEED. Their names are used only to describe compatibility; see [NOTICE](NOTICE) for the trademark details.
