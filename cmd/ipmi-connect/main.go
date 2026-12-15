@@ -75,6 +75,8 @@ func main() {
 		stop()
 	}()
 
+	go reportPing(ctx, webAddress(opts.Host), server.SetPing)
+
 	var logout func()
 	switch targetType {
 	case bmc.TargetDell:

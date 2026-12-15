@@ -122,6 +122,8 @@ import { setupView } from '/view.js';
       // The server decodes the stream, so it reports the BMC's frame rate; the browser only sees
       // changes.
       statFPS.textContent = `FPS: ${data.fps || 0}`;
+      // The server times a TCP connect to the BMC; 0 or absent means it is unreachable or unknown.
+      statLatency.textContent = data.ping_ms ? `Ping: ${Math.max(1, Math.round(data.ping_ms))} ms` : 'Ping: -- ms';
       showPower(data.power_state);
       // Console notices such as "No video signal" or "View only"; empty when all is well.
       const notice = document.getElementById('statNotice');
@@ -218,10 +220,6 @@ import { setupView } from '/view.js';
       overlayStatus.textContent = msg.text || 'Processing...';
     } else if (msg.type === 'typed') {
       paste.onResult(msg);
-    } else if (msg.type === 'ping') {
-      const now = performance.now();
-      const rtt = Math.round(now - msg.client_time);
-      statLatency.textContent = `Ping: ${rtt} ms`;
     }
   }
 
