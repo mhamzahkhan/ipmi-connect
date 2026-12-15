@@ -20,7 +20,7 @@ type amiConsole struct {
 func runAMI(ctx context.Context, srv *web.Server, opts options, user, password string, tlsPolicy bmc.TLSPolicy) (func(), error) {
 	life, cancel := context.WithCancel(ctx)
 	client, err := ami.Dial(life, ami.Options{
-		Host: opts.Host, User: user, Password: password, TLS: tlsPolicy, PlainKVM: opts.AMIKVMPlain,
+		Host: opts.Host, User: user, Password: password, TLS: tlsPolicy, PlainKVM: opts.AllowInsecureChannels,
 	})
 	if err != nil {
 		cancel()
@@ -30,7 +30,7 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 		if err := life.Err(); err != nil {
 			return nil, err
 		}
-		return iusb.New(life, iusb.Options{Host: opts.Host, TLS: tlsPolicy, Plain: opts.AMIVMediaPlain}, client.MediaToken()), nil
+		return iusb.New(life, iusb.Options{Host: opts.Host, TLS: tlsPolicy, Plain: opts.AllowInsecureChannels}, client.MediaToken()), nil
 	})
 	srv.Console = &amiConsole{client, media}
 	srv.StateMu.Lock()

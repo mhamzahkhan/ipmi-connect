@@ -4,18 +4,17 @@ The RD450X uses IVTP for console video and HID input, and IUSB for virtual
 media. `--type ami` selects it explicitly. Auto-detection checks TCP 7582 before
 Dell's TCP 7578; a plaintext-only AMI KVM needs explicit selection.
 
-| Endpoint | Default (TLS) | Explicit plaintext |
+| Endpoint | Default (TLS) | `--allow-insecure-channels` |
 | :--- | ---: | ---: |
 | BMC web UI | 443 (or the web port in `<host>:<port>`) | — |
-| IVTP KVM | 7582 | 7578 (`--ami-kvm-plain`) |
-| IUSB CD/DVD | 5124 | 5120 (`--ami-vmedia-plain`) |
-| IUSB floppy | 5126 | 5122 (`--ami-vmedia-plain`) |
-| IUSB removable disk | 5127 | 5123 (`--ami-vmedia-plain`) |
+| IVTP KVM | 7582 | 7578 |
+| IUSB CD/DVD | 5124 | 5120 |
+| IUSB floppy | 5126 | 5122 |
+| IUSB removable disk | 5127 | 5123 |
 
-All TLS endpoints use ipmi-connect's certificate policy. The plaintext flags
-operate independently, do not change HTTPS, and do not provide a fallback on
-TLS failure. The firmware in the working RD450X reference used TLS for IVTP
-and plaintext for IUSB.
+All TLS endpoints use ipmi-connect's certificate policy. The flag selects
+plaintext for both IVTP and IUSB. Login still uses HTTPS, and a TLS failure
+never triggers a plaintext retry.
 
 ## Web session and console
 

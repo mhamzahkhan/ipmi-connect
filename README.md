@@ -79,10 +79,10 @@ Prefer the environment variable or the prompt over `-p`, because flags are visib
 
 ```bash
 ipmi-connect 192.0.2.40 --type ami -u admin
-ipmi-connect 192.0.2.40 --type ami -u admin --ami-vmedia-plain
+ipmi-connect 192.0.2.40 --type ami -u admin --allow-insecure-channels
 ```
 
-AMI uses HTTPS for login and defaults to TLS on KVM and all virtual media sockets. The RD450X firmware used by the reference client offers plaintext virtual media; use `--ami-vmedia-plain` for that configuration. If the KVM socket also offers only plaintext, use `--type ami --ami-kvm-plain`: its port is also used by Dell, so plaintext-only AMI is not auto-detected. These options are independent and TLS failures never trigger a plaintext retry.
+AMI uses HTTPS for login and defaults to TLS for KVM and virtual media. `--allow-insecure-channels` selects the plaintext ports for both KVM and virtual media. Use `--type ami` for plaintext-only boards because Dell also uses port 7578. TLS failures never trigger a plaintext retry.
 
 | Service | TLS port | Plaintext port |
 | :--- | ---: | ---: |
