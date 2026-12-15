@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestLegacyTLSConfig(t *testing.T) {
-	cfg := LegacyTLSConfig()
+func TestUnverifiedTLS(t *testing.T) {
+	cfg := UnverifiedTLS("https")
 	if cfg == nil {
 		t.Fatal("expected non-nil tls.Config")
 	}

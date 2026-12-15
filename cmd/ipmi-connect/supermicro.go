@@ -14,8 +14,8 @@ const smPowerPollInterval = 15 * time.Second
 
 // runSupermicro logs in, then keeps an ATEN iKVM session up in the background. It returns the
 // function that ends the BMC session (after the KVM socket has closed).
-func runSupermicro(ctx context.Context, server *web.Server, host, user, password string) (logout func()) {
-	client := supermicro.NewClient(host, user, password)
+func runSupermicro(ctx context.Context, server *web.Server, host, user, password string, tlsPolicy bmc.TLSPolicy) (logout func()) {
+	client := supermicro.NewClient(host, user, password, tlsPolicy)
 	server.Console = client
 
 	server.StateMu.Lock()

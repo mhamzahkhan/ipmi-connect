@@ -17,6 +17,12 @@ type options struct {
 	NoBrowser   bool
 	ShowHelp    bool
 	ShowVersion bool
+	// TrustFingerprints are SHA-256 certificate fingerprints to accept and pin (--trust-fingerprint).
+	TrustFingerprints []string
+	// AllowLegacyTLS permits TLS 1.0/1.1 and old ciphers for this run (--allow-legacy-tls).
+	AllowLegacyTLS bool
+	// AllowInsecureChannels permits a Dell KVM channel without TLS (--allow-insecure-channels).
+	AllowInsecureChannels bool
 	// PortIgnored records a --port flag: accepted for compatibility with older launchers, but
 	// BMC ports come from the protocol.
 	PortIgnored bool
@@ -34,6 +40,10 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  --type <auto|dell|supermicro>  Force BMC vendor type (default: auto)\n")
 	fmt.Fprintf(os.Stderr, "  --web-port <port>         Local console UI port (default: 8080)\n")
 	fmt.Fprintf(os.Stderr, "  --no-browser              Do not auto-open the web browser\n")
+	fmt.Fprintf(os.Stderr, "  --trust-fingerprint <sha256>  Trust a BMC certificate with this fingerprint and\n")
+	fmt.Fprintf(os.Stderr, "                            remember it (for unattended runs; repeatable)\n")
+	fmt.Fprintf(os.Stderr, "  --allow-legacy-tls        Allow TLS 1.0/1.1 and old ciphers for this run\n")
+	fmt.Fprintf(os.Stderr, "  --allow-insecure-channels Allow a Dell KVM channel that offers no TLS\n")
 	fmt.Fprintf(os.Stderr, "  -v, --version             Show version and exit\n")
 	fmt.Fprintf(os.Stderr, "  -h, --help                Show this help message\n\n")
 	fmt.Fprintf(os.Stderr, "Examples:\n")
@@ -70,6 +80,16 @@ func parseArgs(args []string) options {
 			o.ShowVersion = true
 		case arg == "--no-browser" || arg == "-no-browser":
 			o.NoBrowser = true
+		case arg == "--allow-legacy-tls" || arg == "-allow-legacy-tls":
+			o.AllowLegacyTLS = true
+		case arg == "--allow-insecure-channels" || arg == "-allow-insecure-channels":
+			o.AllowInsecureChannels = true
+		case arg == "--trust-fingerprint" || arg == "-trust-fingerprint":
+			if v, ok := next(&i); ok {
+				o.TrustFingerprints = append(o.TrustFingerprints, v)
+			}
+		case strings.HasPrefix(arg, "--trust-fingerprint="):
+			o.TrustFingerprints = append(o.TrustFingerprints, strings.TrimPrefix(arg, "--trust-fingerprint="))
 		case arg == "-u" || arg == "--user" || arg == "-user":
 			if v, ok := next(&i); ok {
 				o.User = v

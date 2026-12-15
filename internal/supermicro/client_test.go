@@ -128,7 +128,7 @@ func serveFakeRFB(t *testing.T, ln net.Listener, behave func(n int) rfbConn) (ad
 func newReclaimClient(t *testing.T, behave func(n int) rfbConn) (*Client, chan net.Conn) {
 	t.Helper()
 	rfbAddr, conns := fakeRFBWith(t, behave)
-	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c := NewClient("192.0.2.20", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, &fakeBMCWeb{password: "pw", sid: "0123456789abcdef"})
 	c.dial = func(ctx context.Context, _ string) (net.Conn, error) {
 		var d net.Dialer
@@ -211,7 +211,7 @@ func TestClientStopsReclaimingAfterTheWindow(t *testing.T) {
 func TestClientConnectsDecodesAndLogsOutAfterTheSocket(t *testing.T) {
 	web := &fakeBMCWeb{password: "pw", sid: "0123456789abcdef"}
 	rfbAddr, _ := fakeRFB(t)
-	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c := NewClient("192.0.2.20", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, web)
 	c.dial = func(ctx context.Context, _ string) (net.Conn, error) {
 		var d net.Dialer
@@ -259,7 +259,7 @@ func TestClientTimesOutAStalledTLSHandshake(t *testing.T) {
 			t.Cleanup(func() { _ = conn.Close() }) // accept, then say nothing
 		}
 	}()
-	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c := NewClient("192.0.2.20", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, &fakeBMCWeb{password: "pw", sid: "0123456789abcdef", kvmTLS: true})
 	c.dial = func(ctx context.Context, _ string) (net.Conn, error) {
 		var d net.Dialer
@@ -286,7 +286,7 @@ func TestClientTimesOutAStalledTLSHandshake(t *testing.T) {
 func TestClientUsesTLSWhenTheTicketNamesATLSPort(t *testing.T) {
 	web := &fakeBMCWeb{password: "pw", sid: "0123456789abcdef", kvmTLS: true}
 	rfbAddr, _ := fakeTLSRFB(t)
-	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c := NewClient("192.0.2.20", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, web)
 	var mu sync.Mutex
 	var dialed []string
@@ -315,7 +315,7 @@ func TestClientUsesTLSWhenTheTicketNamesATLSPort(t *testing.T) {
 
 func TestClientPowerUsesCGIWithoutASession(t *testing.T) {
 	web := &fakeBMCWeb{password: "pw", sid: "s"}
-	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c := NewClient("192.0.2.20", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, web)
 	if err := c.Login(); err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestClientPowerUsesCGIWithoutASession(t *testing.T) {
 // bare host at the ticket's port.
 func TestClientDialsTheKVMPortOnTheBareHost(t *testing.T) {
 	rfbAddr, _ := fakeRFB(t)
-	c := NewClient("192.0.2.20:6443", "ADMIN", "pw")
+	c := NewClient("192.0.2.20:6443", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, &fakeBMCWeb{password: "pw", sid: "0123456789abcdef"})
 	dialed := make(chan string, 16)
 	c.dial = func(ctx context.Context, addr string) (net.Conn, error) {
@@ -380,7 +380,7 @@ func TestBackoff(t *testing.T) {
 }
 
 func TestClientVMediaIntegration(t *testing.T) {
-	c := NewClient("192.0.2.20", "ADMIN", "pw")
+	c := NewClient("192.0.2.20", "ADMIN", "pw", bmc.UnverifiedTLS)
 	c.web = newFakeWeb(t, &fakeBMCWeb{password: "pw", sid: "0123456789abcdef"})
 	if err := c.web.Login(); err != nil { // the web session must be up for the JNLP token
 		t.Fatalf("web login: %v", err)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 )
 
 // fakeAppWeb mimics the AppWeb endpoints used to obtain KVM tokens. When sessionValid is false
@@ -86,7 +88,7 @@ func newFakeAppWebClient(t *testing.T, f *fakeAppWeb) *Client {
 	t.Helper()
 	srv := httptest.NewTLSServer(f)
 	t.Cleanup(srv.Close)
-	c := NewClient(srv.Listener.Addr().String(), "root", "pw")
+	c := NewClient(srv.Listener.Addr().String(), "root", "pw", bmc.UnverifiedTLS)
 	c.IsLoggedIn = true
 	c.ST1Token = fakeST1
 	c.tokensFromLoginReply = f.idrac8

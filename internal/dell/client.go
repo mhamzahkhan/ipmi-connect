@@ -71,15 +71,22 @@ type Client struct {
 
 	vmCreds chan []byte // 0x8434 payloads, handed from the control reader to openVMedia
 
+	tlsPolicy bmc.TLSPolicy
+	// AllowPlainKVM accepts a KVM port that offers no TLS. Otherwise such a channel is refused:
+	// the BMCs offer TLS, so its absence looks like someone in the path stripping it.
+	AllowPlainKVM bool
+
 	// Manager provides virtual media (bmc.VirtualMedia) over AVMP sessions that openVMedia opens.
 	*vmedia.Manager
 }
 
-// NewClient creates a new Dell BMC client.
-func NewClient(host, user, pass string) *Client {
-	httpClient := bmc.NewLegacyHTTPClient(httpTimeout)
+// NewClient creates a new Dell BMC client. tlsPolicy decides which certificates the web server
+// and the KVM port may present.
+func NewClient(host, user, pass string, tlsPolicy bmc.TLSPolicy) *Client {
+	httpClient := bmc.NewHTTPClient(httpTimeout, tlsPolicy("https"))
 	c := &Client{
 		Host:         host,
+		tlsPolicy:    tlsPolicy,
 		User:         user,
 		Password:     pass,
 		HTTPClient:   httpClient,

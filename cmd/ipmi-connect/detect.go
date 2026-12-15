@@ -22,18 +22,18 @@ const (
 
 // detectVendor guesses the BMC vendor from its open KVM port, then its web server banner,
 // defaulting to Dell. Port 5900 is ATEN's, unless the web server says it is an iDRAC7/8.
-func detectVendor(host string) bmc.TargetType {
+func detectVendor(host string, tlsPolicy bmc.TLSPolicy) bmc.TargetType {
 	if portOpen(host, 7578) { // Avocent APCP on the C6220
 		return bmc.TargetDell
 	}
 	if portOpen(host, 5900) {
-		if isIDRAC(host) { // Avocent APCP on 5900
+		if isIDRAC(host, tlsPolicy) { // Avocent APCP on 5900
 			return bmc.TargetDell
 		}
 		return bmc.TargetSupermicro // ATEN RFB
 	}
 
-	client := bmc.NewLegacyHTTPClient(probeHTTPTimeout)
+	client := bmc.NewHTTPClient(probeHTTPTimeout, tlsPolicy("https"))
 	req, err := http.NewRequest("GET", bmc.BaseURL(host)+"/", nil)
 	if err != nil {
 		return bmc.TargetDell
@@ -54,8 +54,8 @@ func detectVendor(host string) bmc.TargetType {
 
 // isIDRAC reports whether the web server answers /cgi-bin/discover as an iDRAC (iDRAC7 or iDRAC8).
 // That endpoint needs no login.
-func isIDRAC(host string) bool {
-	resp, err := bmc.NewLegacyHTTPClient(discoverTimeout).Get(bmc.BaseURL(host) + "/cgi-bin/discover")
+func isIDRAC(host string, tlsPolicy bmc.TLSPolicy) bool {
+	resp, err := bmc.NewHTTPClient(discoverTimeout, tlsPolicy("https")).Get(bmc.BaseURL(host) + "/cgi-bin/discover")
 	if err != nil {
 		return false
 	}

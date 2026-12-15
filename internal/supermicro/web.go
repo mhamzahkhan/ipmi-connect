@@ -31,9 +31,10 @@ type WebSession struct {
 	sid string
 }
 
-// NewWebSession prepares a session; nothing is sent until Login.
-func NewWebSession(host, user, password string) *WebSession {
-	c := bmc.NewLegacyHTTPClient(webTimeout)
+// NewWebSession prepares a session; nothing is sent until Login. tlsPolicy decides which
+// certificates the web server may present.
+func NewWebSession(host, user, password string, tlsPolicy bmc.TLSPolicy) *WebSession {
+	c := bmc.NewHTTPClient(webTimeout, tlsPolicy("https"))
 	c.Jar = nil // cookies are set by hand; a jar would send SID twice
 	return &WebSession{host: host, user: user, password: password, http: c, ticketRetryDelay: time.Second}
 }
