@@ -9,12 +9,19 @@ import (
 	"github.com/mhamzahkhan/ipmi-connect/internal/aspeed"
 )
 
-// These policies derive from the ASPEED decoder; this file is available under MPL-2.0.
 func videoConfig() aspeed.Config {
-	return aspeed.Config{Quantizer: signedQuantizer, Color: studioColor, Layout420: paddedLayout,
-		ResetPalette: true, ClearYUVOnResize: true, BlackBackground: true}
+	return aspeed.Config{
+		Quantizer:        signedQuantizer,
+		Color:            studioColor,
+		Layout420:        paddedLayout,
+		ResetPalette:     true,
+		ClearYUVOnResize: true,
+		BlackBackground:  true,
+	}
 }
 
+// MegaRAC interprets the original quantizer as signed, clamping negative
+// values to one. The decoder supplies tables already scaled and truncated.
 func signedQuantizer(table [64]int32, sel byte, chroma bool) [64]int32 {
 	var aan [8]float64
 	for i := range aan {
@@ -26,6 +33,7 @@ func signedQuantizer(table [64]int32, sel byte, chroma bool) [64]int32 {
 		if value>>16 < int32(128*scale) {
 			continue
 		}
+		// Truncation puts these positive luma values in the same bucket as 128.
 		if !chroma && sel == 0 && (i == 61 || i == 63) {
 			continue
 		}
@@ -47,19 +55,26 @@ func studioColor(y, cb, cr float64) [4]byte {
 	}
 	y = math.Round(1.164 * (y - 16))
 	cb, cr = cb-128, cr-128
-	return [4]byte{clamp(y + math.Floor(1.597656*cr+0.5)), clamp(y + math.Floor(-0.390625*cb+0.5) + math.Floor(-0.8125*cr+0.5)), clamp(y + math.Floor(2.015625*cb+0.5)), 255}
+	return [4]byte{
+		clamp(y + math.Floor(1.597656*cr+0.5)),
+		clamp(y + math.Floor(-0.390625*cb+0.5) + math.Floor(-0.8125*cr+0.5)),
+		clamp(y + math.Floor(2.015625*cb+0.5)),
+		255,
+	}
 }
 
+// Tile origins use a padded stride, but rows within a tile advance by
+// the visible width. Split runs at the boundary between pixels and padding.
 func paddedLayout(w, height, mbx, mby, row, source int) (int, int) {
 	if (height+15)&^15 == 608 && mby == 37 && row >= 8 {
-		return -16, 16 - source
+		return -1, 16 - source
 	}
 	stride := (w + 15) &^ 15
 	pixel := mby*16*stride + mbx*16 + row*w + source
 	r, col := pixel/stride, pixel%stride
 	count := min(16-source, stride-col)
 	if col >= w {
-		return -16, count
+		return -1, count
 	}
 	count = min(count, w-col)
 	return r*w + col, count

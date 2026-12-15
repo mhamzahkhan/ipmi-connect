@@ -88,7 +88,6 @@ type Decoder struct {
 	luma, chroma, advance       byte
 	chromaUsesLuma              bool
 	config                      Config
-	color                       func(float64, float64, float64) [4]byte
 	mode420                     byte
 	src                         []byte
 	index                       int // next 32-bit word to load
@@ -101,8 +100,10 @@ type Decoder struct {
 
 // Config selects independent stream policies. Zero values preserve the reference behavior.
 type Config struct {
-	Quantizer        func(table [64]int32, selector byte, chroma bool) [64]int32
-	Color            func(y, cb, cr float64) [4]byte
+	Quantizer func(table [64]int32, selector byte, chroma bool) [64]int32
+	Color     func(y, cb, cr float64) [4]byte
+	// Layout420 maps a run starting at source within one 16-pixel tile row
+	// to an output pixel offset and length. A negative offset skips the run.
 	Layout420        func(width, height, mbx, mby, row, source int) (start, count int)
 	ResetPalette     bool
 	ClearYUVOnResize bool
@@ -122,9 +123,8 @@ func NewDecoderWithConfig(config Config) *Decoder {
 		yuv:    make([]byte, yuvBufferCapacity),
 	}
 	d.resetPalette()
-	d.color = config.Color
-	if d.color == nil {
-		d.color = referenceColor
+	if d.config.Color == nil {
+		d.config.Color = referenceColor
 	}
 	d.htDC[0] = buildHuffmanTable(dcLuminanceSource)
 	d.htAC[0] = buildHuffmanTable(acLuminanceSource)
@@ -592,7 +592,7 @@ func referenceColor(y, cb, cr float64) [4]byte {
 
 // putRGB writes one pixel, dropping out-of-range bytes as a JS typed array does.
 func (d *Decoder) putRGB(n int, y, cb, cr float64) {
-	px := d.color(y, cb, cr)
+	px := d.config.Color(y, cb, cr)
 	for i, v := range px {
 		if n+i >= 0 && n+i < len(d.out) {
 			d.out[n+i] = v
@@ -655,6 +655,10 @@ func (d *Decoder) convertYUVToRGB() {
 			}
 			if count <= 0 || count > 16-source {
 				break
+			}
+			if start < 0 {
+				source += count
+				continue
 			}
 			for i := 0; i < count; i++ {
 				idx := j*16 + source + i
