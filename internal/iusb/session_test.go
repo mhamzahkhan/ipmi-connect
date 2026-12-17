@@ -54,6 +54,25 @@ func TestMediaPortRefused(t *testing.T) {
 	}
 }
 
+func TestAdvertisedMediaPorts(t *testing.T) {
+	s := New(t.Context(), Options{
+		Host:  "192.0.2.40",
+		Ports: Ports{CD: 6124, Floppy: 6126, Removable: 6127},
+		dial: func(_ context.Context, _, addr string) (net.Conn, error) {
+			return nil, errors.New(addr)
+		},
+	}, "fake-token")
+	defer func() { _ = s.Close() }()
+	for target, port := range map[vmedia.Target]string{
+		vmedia.TargetCD: "6124", vmedia.TargetFloppy: "6126", vmedia.TargetRemovable: "6127",
+	} {
+		_, err := s.Map(t.Context(), mediaImage(t), vmedia.MapOptions{Target: target, Size: 4096})
+		if err == nil || !strings.HasSuffix(err.Error(), "192.0.2.40:"+port) {
+			t.Fatalf("%s: expected port %s, got %v", target, port, err)
+		}
+	}
+}
+
 func TestMediaTransports(t *testing.T) {
 	cert := httptest.NewTLSServer(http.NotFoundHandler())
 	defer cert.Close()

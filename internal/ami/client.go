@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
+	"github.com/mhamzahkhan/ipmi-connect/internal/iusb"
 )
 
 const (
@@ -70,9 +71,12 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	port := PortTLS
-	if web.plainKVM {
-		port = portPlain
+	port := web.kvmPort
+	if port == 0 {
+		port = PortTLS
+		if web.plainKVM {
+			port = portPlain
+		}
 	}
 	dialer := bmc.ChannelDialer{TLS: o.TLS, Plain: web.plainKVM, DialContext: o.dial}
 	conn, err := dialer.Dial(setup, o.Host, port, "kvm")
@@ -262,6 +266,9 @@ func (c *Client) MediaToken() string { return c.web.token }
 
 // MediaPlaintextAdvertised reports the BMC's transport hint, not permission to use it.
 func (c *Client) MediaPlaintextAdvertised() bool { return c.web.plainMediaAdvertised }
+
+// MediaPorts returns the advertised ports suitable for the selected transport.
+func (c *Client) MediaPorts() iusb.Ports { return c.web.mediaPorts }
 
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mhamzahkhan/ipmi-connect/internal/iusb"
 )
 
 func launchDocument(args ...string) ([]byte, error) {
@@ -115,20 +117,24 @@ func TestKVMTransports(t *testing.T) {
 		hints                             []string
 		allow, deny, plainKVM, plainMedia bool
 		port                              string
+		mediaPorts                        iusb.Ports
 	}{
-		{name: "TLS TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "1"}, allow: true, port: "7582"},
-		{name: "TLS plaintext", hints: []string{"-kvmsecure", "1", "-vmsecure", "0"}, allow: true, plainMedia: true, port: "7582"},
-		{name: "plaintext TLS", hints: []string{"-kvmsecure", "0", "-vmsecure", "1"}, allow: true, plainKVM: true, port: "7578"},
+		{name: "TLS TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "1", "-kvmport", "8582", "-cdport", "6124", "-fdport", "6126", "-hdport", "6127", "-cdnum", "4", "-fdnum", "4", "-hdnum", "4"},
+			port: "8582", mediaPorts: iusb.Ports{CD: 6124, Floppy: 6126, Removable: 6127}},
+		{name: "TLS plaintext", hints: []string{"-kvmsecure", "1", "-vmsecure", "0", "-cdport", "6120"},
+			allow: true, plainMedia: true, port: "7582", mediaPorts: iusb.Ports{CD: 6120}},
+		{name: "plaintext TLS", hints: []string{"-kvmsecure", "0", "-vmsecure", "1", "-kvmport", "8578"}, allow: true, plainKVM: true, port: "8578"},
 		{name: "plaintext plaintext", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, allow: true, plainKVM: true, plainMedia: true, port: "7578"},
-		{name: "plaintext permission required", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, plainMedia: true, port: "7582"},
+		{name: "plaintext permission required", hints: []string{"-kvmsecure", "0", "-vmsecure", "0", "-kvmport", "8578", "-cdport", "6120"}, plainMedia: true, port: "7582"},
 		{name: "missing hints", allow: true, port: "7582"},
 		{name: "malformed hints", hints: []string{"-kvmsecure", "00", "-vmsecure", "false"}, allow: true, port: "7582"},
 		{name: "duplicate hints", hints: []string{"-kvmsecure", "1", "-kvmsecure", "0", "-vmsecure", "0", "-vmsecure"}, allow: true, port: "7582"},
+		{name: "invalid port", hints: []string{"-kvmport", "65536"}, port: "7582"},
+		{name: "duplicate port", hints: []string{"-kvmport", "0", "-kvmport", "8582"}, port: "7582"},
 		{name: "untrusted TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "0"}, allow: true, deny: true, port: "7582"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			hints := append([]string{"-kvmport", "1", "-cdport", "1"}, tt.hints...)
-			web, logout := testWeb(t, tt.allow, false, hints...)
+			web, logout := testWeb(t, tt.allow, false, tt.hints...)
 			host, _ := url.Parse(web.URL)
 			server, client := net.Pipe()
 			t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
@@ -190,6 +196,9 @@ func TestKVMTransports(t *testing.T) {
 				defer func() { _ = c.Close() }()
 				if got := c.MediaPlaintextAdvertised(); got != tt.plainMedia {
 					t.Fatalf("advertised media plaintext = %t, want %t", got, tt.plainMedia)
+				}
+				if got := c.MediaPorts(); got != tt.mediaPorts {
+					t.Fatalf("media ports = %+v, want %+v", got, tt.mediaPorts)
 				}
 				frame, err := c.ReadFrame()
 				if err != nil || string(frame) != "firstlast" {
@@ -330,6 +339,11 @@ func FuzzIVTP(f *testing.F) {
 func FuzzWebSession(f *testing.F) {
 	f.Add([]byte(`{'SESSION_COOKIE': 'fake-cookie'}`))
 	f.Add([]byte(`<jnlp><application-desc><argument>-kvmtoken</argument><argument>fake-token</argument></application-desc></jnlp>`))
+	doc, err := launchDocument("-kvmport", "8582", "-cdport", "6124", "-fdport", "65536", "-hdport", "6127", "-hdport", "5127")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(doc)
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		if got := parseSessionCookie(raw); got != "" && !validSessionValue(got, 256) {
 			t.Fatal("returned an invalid cookie")
@@ -337,6 +351,11 @@ func FuzzWebSession(f *testing.F) {
 		args, err := parseLaunch(raw)
 		if err == nil && (!validSessionValue(args.token, 97) || (args.cookie != "" && !validSessionValue(args.cookie, 256))) {
 			t.Fatal("returned invalid launch arguments")
+		}
+		for _, hint := range []portHint{args.kvmPort, args.cdPort, args.fdPort, args.hdPort} {
+			if port := hint.port(); port < 0 || port > 65535 {
+				t.Fatalf("invalid port %d", port)
+			}
 		}
 	})
 }

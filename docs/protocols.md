@@ -263,7 +263,7 @@ The web session logs in at `/rpc/WEBSES/create.asp`, requests `/Java/jviewer.jnl
 with `SessionCookie`, and logs out at `/rpc/WEBSES/logout.asp`. Requesting the
 JNLP allocates a video session; its `-kvmtoken` authenticates IVTP and IUSB.
 
-| Service | TLS port | Plaintext port |
+| Service | Default TLS port | Default plaintext port |
 | :--- | ---: | ---: |
 | Web session | 443 | 80 |
 | KVM | 7582 | 7578 |
@@ -271,10 +271,13 @@ JNLP allocates a video session; its `-kvmtoken` authenticates IVTP and IUSB.
 | Virtual floppy | 5126 | 5122 |
 | Virtual removable disk | 5127 | 5123 |
 
-An explicit web port overrides either web default. Port numbers in the JNLP
-do not override the dedicated ports. With `--allow-insecure-channels`,
-`-kvmsecure 0` and `-vmsecure 0` independently select plaintext for their
-respective service; missing, invalid or repeated hints keep TLS.
+An explicit web port overrides either web default. The client uses valid
+`-kvmport`, `-cdport`, `-fdport` and `-hdport` values from the JNLP for
+dedicated connections to the same BMC. Missing, invalid or repeated ports
+use the defaults. With `--allow-insecure-channels`, `-kvmsecure 0` and
+`-vmsecure 0` independently select plaintext for their respective service.
+Without that flag, ports advertised for plaintext are ignored in favour of
+the default TLS ports. The client maps one image per drive type at a time.
 
 IVTP messages start with a little-endian header: 16-bit opcode, 32-bit
 payload length and 16-bit status. After receiving acceptance (23), the client

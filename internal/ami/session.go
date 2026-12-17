@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
+	"github.com/mhamzahkhan/ipmi-connect/internal/iusb"
 )
 
 const (
@@ -35,6 +37,8 @@ type webSession struct {
 	token                string
 	plainKVM             bool
 	plainMediaAdvertised bool
+	kvmPort              int
+	mediaPorts           iusb.Ports
 }
 
 func login(ctx context.Context, o Options) (*webSession, error) {
@@ -77,6 +81,14 @@ func login(ctx context.Context, o Options) (*webSession, error) {
 	s.token = args.token
 	s.plainKVM = o.AllowInsecureChannels && args.kvm == transportPlain
 	s.plainMediaAdvertised = args.media == transportPlain
+	if args.kvm != transportPlain || s.plainKVM {
+		s.kvmPort = args.kvmPort.port()
+	}
+	if !s.plainMediaAdvertised || o.AllowInsecureChannels {
+		s.mediaPorts = iusb.Ports{
+			CD: args.cdPort.port(), Floppy: args.fdPort.port(), Removable: args.hdPort.port(),
+		}
+	}
 	return s, nil
 }
 
@@ -120,7 +132,25 @@ func (hint *transportHint) record(value string) {
 type launchArgs struct {
 	token, cookie string
 	kvm, media    transportHint
+	kvmPort       portHint
+	cdPort        portHint
+	fdPort        portHint
+	hdPort        portHint
 }
+
+// Zero means absent; negative means invalid or repeated.
+type portHint int
+
+func (hint *portHint) record(value string) {
+	n, err := strconv.ParseUint(value, 10, 16)
+	if *hint != 0 || err != nil || n == 0 {
+		*hint = -1
+		return
+	}
+	*hint = portHint(n)
+}
+
+func (hint portHint) port() int { return max(0, int(hint)) }
 
 func parseLaunch(raw []byte) (launchArgs, error) {
 	var launch struct {
@@ -145,6 +175,14 @@ func parseLaunch(raw []byte) (launchArgs, error) {
 			args.kvm.record(value)
 		case "-vmsecure":
 			args.media.record(value)
+		case "-kvmport":
+			args.kvmPort.record(value)
+		case "-cdport":
+			args.cdPort.record(value)
+		case "-fdport":
+			args.fdPort.record(value)
+		case "-hdport":
+			args.hdPort.record(value)
 		}
 	}
 	if !validSessionValue(args.token, 97) { // must fit both IVTP and IUSB

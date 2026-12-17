@@ -32,6 +32,7 @@ func runAMI(ctx context.Context, srv *web.Server, opts options, user, password s
 		}
 		return iusb.New(life, iusb.Options{
 			Host: opts.Host, TLS: tlsPolicy,
+			Ports:                 client.MediaPorts(),
 			PlainAdvertised:       client.MediaPlaintextAdvertised(),
 			AllowInsecureChannels: opts.AllowInsecureChannels,
 		}, client.MediaToken()), nil
