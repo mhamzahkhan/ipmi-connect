@@ -31,11 +31,11 @@ The following systems have been tested. Compatibility may vary with board and fi
 | :--- | :--- | :--- | :--- | :--- |
 | Login / clean logout | Works | Works | Works | Works |
 | Live video | Works (Go ASPEED decoder, verified frame-for-frame against Aspeed's reference) | Works (Go DVC decoder) | Works (Go Hermon decoder) | Works (Go ASPEED decoder) |
-| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) | USB HID key presses and releases verified on hardware |
-| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) | Absolute position and left button verified on hardware |
-| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented | F1 macro verified on hardware |
-| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Power status and Power Cycle verified on hardware |
-| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues | ISO on CD/DVD and read/write IMG on removable disk and floppy verified byte-for-byte on hardware |
+| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) | Works (USB HID) |
+| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) | Works (absolute position and buttons verified on hardware) |
+| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented | Works |
+| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Works |
+| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues | Works (first device slot of each type) |
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
