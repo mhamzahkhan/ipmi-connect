@@ -34,8 +34,8 @@ The following systems have been tested. Compatibility may vary with board and fi
 | Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) | Implemented (USB HID) |
 | Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) | Implemented (absolute USB HID) |
 | Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented | Implemented |
-| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Status verified; actions tested with a fake BMC |
-| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues | ISO on CD/DVD and writable removable IMG verified byte-for-byte; floppy tested with a fake BMC |
+| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Status verified; power control reported working on hardware |
+| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues | ISO on CD/DVD and read/write IMG on removable disk and floppy verified byte-for-byte on hardware |
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
