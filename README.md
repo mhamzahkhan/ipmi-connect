@@ -25,16 +25,16 @@ The following systems have been tested. Compatibility may vary with board and fi
 | | Dell PowerEdge C6220 II | Dell PowerEdge R230 | Supermicro X8DTL-6F | Lenovo ThinkServer RD450X |
 | :--- | :--- | :--- | :--- | :--- |
 | BMC | ASPEED AST2300, Avocent firmware 2.62.5 | iDRAC8 firmware 2.86, Enterprise licence | Winbond WPCM450, ATEN firmware 3.13 | AMI MegaRAC firmware 2.36 |
-| KVM protocol | Avocent APCP, two TLS sockets on 7578 | Avocent APCP, two TLS sockets on 5900 | ATEN RFB 3.8 on 5900 | IVTP over TLS on 7582 |
+| KVM protocol | Avocent APCP, two TLS sockets on 7578 | Avocent APCP, two TLS sockets on 5900 | ATEN RFB 3.8 on 5900 | IVTP over TLS (default port 7582; custom port tested) |
 
 | Feature | Dell C6220 | Dell R230 (iDRAC8) | Supermicro | MegaRAC |
 | :--- | :--- | :--- | :--- | :--- |
 | Login / clean logout | Works | Works | Works | Works |
 | Live video | Works (Go ASPEED decoder, verified frame-for-frame against Aspeed's reference) | Works (Go DVC decoder) | Works (Go Hermon decoder) | Works (Go ASPEED decoder) |
-| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) | Implemented (USB HID) |
-| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) | Implemented (absolute USB HID) |
-| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented | Implemented |
-| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Status verified; power control reported working on hardware |
+| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) | USB HID key presses and releases verified on hardware |
+| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) | Absolute position and left button verified on hardware |
+| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented | F1 macro verified on hardware |
+| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Power status and Power Cycle verified on hardware |
 | Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues | ISO on CD/DVD and read/write IMG on removable disk and floppy verified byte-for-byte on hardware |
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
