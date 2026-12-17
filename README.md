@@ -64,7 +64,7 @@ ipmi-connect 192.0.2.30:6443 -u admin           # web UI on a non-default port; 
 
 Or build from a clone with `make build`, which writes `bin/ipmi-connect`.
 
-The console runs at `http://127.0.0.1:8080` (or an available port). The vendor is detected automatically; force it with `--type dell|supermicro|ami`. Use `--type ami` for MegaRAC with a custom KVM port or plaintext-only KVM. Credentials come from flags, then environment variables, then defaults:
+The console runs at `http://127.0.0.1:8080` (or an available port). Vendor detection starts with public web responses and falls back to known service ports. If the BMC is not recognized or is misidentified, use `--type dell|supermicro|ami`. Credentials come from flags, then environment variables, then defaults:
 
 | | Flag | Environment | Default |
 | :--- | :--- | :--- | :--- |

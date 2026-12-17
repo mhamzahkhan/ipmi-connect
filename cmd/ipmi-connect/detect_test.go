@@ -1,16 +1,43 @@
 package main
 
 import (
+	"compress/gzip"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 	"github.com/mhamzahkhan/ipmi-connect/internal/trust"
 )
+
+func TestAutoDetectMegaRACWithCustomKVMPort(t *testing.T) {
+	web := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Errorf("unexpected probe: %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Server", "lighttpd/1.4.23")
+		w.Header().Set("Content-Encoding", "gzip")
+		writer := gzip.NewWriter(w)
+		_, _ = io.WriteString(writer, "<html><title>Megarac SP</title></html>")
+		_ = writer.Close()
+	}))
+	defer web.Close()
+	opts := parseArgs([]string{strings.TrimPrefix(web.URL, "https://")})
+	policy, err := newTrustPolicy(trust.NewMemoryStore(), opts.Host, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := selectTrustedVendor(t.Context(), opts, policy, func(string) bool { return true }, func(_ string, port int) bool {
+		return port == 7578
+	})
+	if err != nil || got != bmc.TargetAMI {
+		t.Fatalf("vendor = %q, error = %v; want AMI", got, err)
+	}
+}
 
 func TestSelectTrustedVendor(t *testing.T) {
 	tests := []struct {
@@ -22,19 +49,21 @@ func TestSelectTrustedVendor(t *testing.T) {
 		wantEvents []string
 	}{
 		{"explicit AMI uses HTTP", []string{"--type", "AMI", "--allow-insecure-channels"}, 0, false, bmc.TargetAMI, nil},
-		{"auto AMI uses HTTP", []string{"--allow-insecure-channels"}, 7582, false, bmc.TargetAMI, []string{"AMI port"}},
 		{"explicit AMI defaults to HTTPS", []string{"--type", "ami"}, 0, false, "", []string{"trust prompt"}},
-		{"auto AMI defaults to HTTPS", nil, 7582, true, bmc.TargetAMI, []string{"AMI port", "trust prompt"}},
+		{"auto AMI falls back to default port after trust", nil, 7582, true, bmc.TargetAMI, []string{"trust prompt", "AMI port"}},
 		{"explicit Dell requires trust", []string{"--type", "dell", "--allow-insecure-channels"}, 0, false, "", []string{"trust prompt"}},
 		{"explicit Supermicro requires trust", []string{"--type", "supermicro", "--allow-insecure-channels"}, 0, false, "", []string{"trust prompt"}},
-		{"auto Dell requires trust", []string{"--allow-insecure-channels"}, 7578, false, "", []string{"AMI port", "trust prompt"}},
-		{"auto Supermicro requires trust", []string{"--allow-insecure-channels"}, 5900, false, "", []string{"AMI port", "trust prompt"}},
-		{"shared plaintext port defaults to Dell after trust", []string{"--allow-insecure-channels"}, 7578, true, bmc.TargetDell, []string{"AMI port", "trust prompt", "other port"}},
+		{"auto Dell requires trust", []string{"--allow-insecure-channels"}, 7578, false, "", []string{"trust prompt"}},
+		{"auto Supermicro requires trust", []string{"--allow-insecure-channels"}, 5900, false, "", []string{"trust prompt"}},
+		{"shared plaintext port falls back to Dell after trust", []string{"--allow-insecure-channels"}, 7578, true, bmc.TargetDell, []string{"trust prompt", "AMI port", "other port"}},
+		{"standard RFB port falls back to Supermicro after trust", nil, 5900, true, bmc.TargetSupermicro, []string{"trust prompt", "AMI port", "other port", "other port"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			web := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				t.Errorf("unexpected web request before startup completed: %s %s", r.Method, r.URL.Path)
+				if !tt.accept {
+					t.Errorf("unexpected HTTPS request: %s %s", r.Method, r.URL.Path)
+				}
 				http.NotFound(w, r)
 			}))
 			t.Cleanup(web.Close)
@@ -66,6 +95,55 @@ func TestSelectTrustedVendor(t *testing.T) {
 				t.Fatalf("startup events = %v, want %v", events, tt.wantEvents)
 			}
 		})
+	}
+}
+
+func TestAutoDetectMegaRACOverHTTP(t *testing.T) {
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Errorf("unexpected HTTP probe: %s %s", r.Method, r.URL.Path)
+		}
+		if r.URL.Path == "/rpc/WEBSES/validate.asp" {
+			_, _ = io.WriteString(w, `WEBVAR_JSONVAR_WEB_SESSION_VALIDATE = { HAPI_STATUS:9 };`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer web.Close()
+	opts := parseArgs([]string{strings.TrimPrefix(web.URL, "http://"), "--allow-insecure-channels"})
+	got, err := selectTrustedVendor(t.Context(), opts, nil, func(string) bool {
+		t.Error("asked for HTTPS trust after identifying AMI over HTTP")
+		return false
+	}, func(string, int) bool {
+		t.Error("used port fallback after identifying AMI over HTTP")
+		return false
+	})
+	if err != nil || got != bmc.TargetAMI {
+		t.Fatalf("vendor = %q, error = %v; want AMI", got, err)
+	}
+}
+
+func TestUnknownVendorDoesNotFollowRedirect(t *testing.T) {
+	web := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "lighttpd")
+		switch r.URL.Path {
+		case "/":
+			http.Redirect(w, r, "/redirected", http.StatusFound)
+		case "/redirected":
+			t.Error("probe followed a redirect")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer web.Close()
+	opts := parseArgs([]string{strings.TrimPrefix(web.URL, "https://")})
+	policy, err := newTrustPolicy(trust.NewMemoryStore(), opts.Host, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = selectTrustedVendor(t.Context(), opts, policy, func(string) bool { return true }, func(string, int) bool { return false })
+	if err == nil || !strings.Contains(err.Error(), "--type") {
+		t.Fatalf("expected a manual vendor hint, got %v", err)
 	}
 }
 
@@ -104,7 +182,7 @@ func TestIsIDRAC(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			if got := isIDRAC(srv.Listener.Addr().String(), bmc.UnverifiedTLS); got != tt.want {
+			if got := isIDRAC(t.Context(), srv.Listener.Addr().String(), bmc.UnverifiedTLS); got != tt.want {
 				t.Errorf("isIDRAC = %v, want %v", got, tt.want)
 			}
 		})
