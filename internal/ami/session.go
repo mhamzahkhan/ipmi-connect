@@ -25,7 +25,6 @@ const (
 
 var (
 	errLoginRejected = errors.New("AMI web login rejected")
-	errGetRefused    = errors.New("HTTP 405 Method Not Allowed")
 	sessionCookie    = regexp.MustCompile(`'SESSION_COOKIE'\s*:\s*'([^']*)'`)
 )
 
@@ -62,16 +61,7 @@ func login(ctx context.Context, o Options) (*webSession, error) {
 	}
 
 	query := url.Values{"EXTRNIP": {bmc.HostName(o.Host)}, "JNLPSTR": {"JViewer"}}
-	path := launchPath + "?" + query.Encode()
-	raw, err = s.request(ctx, http.MethodGet, path, nil)
-	if errors.Is(err, errGetRefused) && ctx.Err() == nil {
-		// Some launch requests get a transient 405. Retry only an explicit
-		// refusal, not a lost response: a successful GET allocates a KVM slot.
-		raw, err = s.request(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			err = fmt.Errorf("GET /Java/jviewer.jnlp retry after HTTP 405: %w", err)
-		}
-	}
+	raw, err = s.request(ctx, http.MethodGet, launchPath+"?"+query.Encode(), nil)
 	if err != nil {
 		_ = s.logout()
 		return nil, bmc.FormatError("AMI console launch", err)
@@ -174,9 +164,6 @@ func (s *webSession) request(ctx context.Context, method, path string, body io.R
 	if s.cookie != "" {
 		req.AddCookie(&http.Cookie{Name: "SessionCookie", Value: s.cookie})
 	}
-	// Closing an unread response can drain it asynchronously. Retire this
-	// connection after launch so a retry cannot reuse the rejected one.
-	req.Close = req.URL.Path == launchPath
 	if body != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -185,20 +172,6 @@ func (s *webSession) request(ctx context.Context, method, path string, body io.R
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusMethodNotAllowed && req.URL.Path == launchPath {
-		allow := resp.Header.Values("Allow")
-		if len(allow) == 0 {
-			return nil, errGetRefused
-		}
-		for _, line := range allow {
-			for verb := range strings.SplitSeq(line, ",") {
-				if strings.TrimSpace(verb) == http.MethodGet {
-					return nil, errGetRefused
-				}
-			}
-		}
-		return nil, errors.New("HTTP 405 Method Not Allowed: BMC excludes GET from Allow")
-	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
