@@ -21,9 +21,15 @@ const (
 	writeTimeout = 5 * time.Second
 )
 
+// Ports overrides the default ports for the selected transport. Zero uses the default.
+type Ports struct {
+	CD, Floppy, Removable int
+}
+
 type Options struct {
 	Host                  string
 	TLS                   bmc.TLSPolicy
+	Ports                 Ports
 	PlainAdvertised       bool
 	AllowInsecureChannels bool
 	dial                  func(context.Context, string, string) (net.Conn, error)
@@ -75,25 +81,25 @@ func (o Options) plaintext() bool {
 	return o.PlainAdvertised && o.AllowInsecureChannels
 }
 
-func drivePort(target vmedia.Target, plain bool) (int, error) {
+func (p Ports) drivePort(target vmedia.Target, plain bool) (int, error) {
+	var advertised, tlsPort, plainPort int
 	switch target {
 	case vmedia.TargetCD:
-		if plain {
-			return 5120, nil
-		}
-		return 5124, nil
+		advertised, tlsPort, plainPort = p.CD, 5124, 5120
 	case vmedia.TargetFloppy:
-		if plain {
-			return 5122, nil
-		}
-		return 5126, nil
+		advertised, tlsPort, plainPort = p.Floppy, 5126, 5122
 	case vmedia.TargetRemovable:
-		if plain {
-			return 5123, nil
-		}
-		return 5127, nil
+		advertised, tlsPort, plainPort = p.Removable, 5127, 5123
+	default:
+		return 0, fmt.Errorf("unknown IUSB drive %s", target)
 	}
-	return 0, fmt.Errorf("unknown IUSB drive %s", target)
+	if advertised != 0 {
+		return advertised, nil
+	}
+	if plain {
+		return plainPort, nil
+	}
+	return tlsPort, nil
 }
 
 func (s *Session) reserve(d *vmedia.Drive, cancel context.CancelFunc) (*mapping, error) {
@@ -125,7 +131,7 @@ func (s *Session) Map(ctx context.Context, image vmedia.Image, o vmedia.MapOptio
 	if err != nil {
 		return 0, err
 	}
-	port, err := drivePort(o.Target, s.opts.plaintext())
+	port, err := s.opts.Ports.drivePort(o.Target, s.opts.plaintext())
 	if err != nil {
 		return 0, err
 	}

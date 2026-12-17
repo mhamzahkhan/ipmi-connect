@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
+	"github.com/mhamzahkhan/ipmi-connect/internal/iusb"
 )
 
 const (
@@ -25,7 +27,6 @@ const (
 
 var (
 	errLoginRejected = errors.New("AMI web login rejected")
-	errGetRefused    = errors.New("HTTP 405 Method Not Allowed")
 	sessionCookie    = regexp.MustCompile(`'SESSION_COOKIE'\s*:\s*'([^']*)'`)
 )
 
@@ -36,6 +37,8 @@ type webSession struct {
 	token                string
 	plainKVM             bool
 	plainMediaAdvertised bool
+	kvmPort              int
+	mediaPorts           iusb.Ports
 }
 
 func login(ctx context.Context, o Options) (*webSession, error) {
@@ -62,16 +65,7 @@ func login(ctx context.Context, o Options) (*webSession, error) {
 	}
 
 	query := url.Values{"EXTRNIP": {bmc.HostName(o.Host)}, "JNLPSTR": {"JViewer"}}
-	path := launchPath + "?" + query.Encode()
-	raw, err = s.request(ctx, http.MethodGet, path, nil)
-	if errors.Is(err, errGetRefused) && ctx.Err() == nil {
-		// Some launch requests get a transient 405. Retry only an explicit
-		// refusal, not a lost response: a successful GET allocates a KVM slot.
-		raw, err = s.request(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			err = fmt.Errorf("GET /Java/jviewer.jnlp retry after HTTP 405: %w", err)
-		}
-	}
+	raw, err = s.request(ctx, http.MethodGet, launchPath+"?"+query.Encode(), nil)
 	if err != nil {
 		_ = s.logout()
 		return nil, bmc.FormatError("AMI console launch", err)
@@ -87,6 +81,14 @@ func login(ctx context.Context, o Options) (*webSession, error) {
 	s.token = args.token
 	s.plainKVM = o.AllowInsecureChannels && args.kvm == transportPlain
 	s.plainMediaAdvertised = args.media == transportPlain
+	if args.kvm != transportPlain || s.plainKVM {
+		s.kvmPort = args.kvmPort.port()
+	}
+	if !s.plainMediaAdvertised || o.AllowInsecureChannels {
+		s.mediaPorts = iusb.Ports{
+			CD: args.cdPort.port(), Floppy: args.fdPort.port(), Removable: args.hdPort.port(),
+		}
+	}
 	return s, nil
 }
 
@@ -130,7 +132,25 @@ func (hint *transportHint) record(value string) {
 type launchArgs struct {
 	token, cookie string
 	kvm, media    transportHint
+	kvmPort       portHint
+	cdPort        portHint
+	fdPort        portHint
+	hdPort        portHint
 }
+
+// Zero means absent; negative means invalid or repeated.
+type portHint int
+
+func (hint *portHint) record(value string) {
+	n, err := strconv.ParseUint(value, 10, 16)
+	if *hint != 0 || err != nil || n == 0 {
+		*hint = -1
+		return
+	}
+	*hint = portHint(n)
+}
+
+func (hint portHint) port() int { return max(0, int(hint)) }
 
 func parseLaunch(raw []byte) (launchArgs, error) {
 	var launch struct {
@@ -155,6 +175,14 @@ func parseLaunch(raw []byte) (launchArgs, error) {
 			args.kvm.record(value)
 		case "-vmsecure":
 			args.media.record(value)
+		case "-kvmport":
+			args.kvmPort.record(value)
+		case "-cdport":
+			args.cdPort.record(value)
+		case "-fdport":
+			args.fdPort.record(value)
+		case "-hdport":
+			args.hdPort.record(value)
 		}
 	}
 	if !validSessionValue(args.token, 97) { // must fit both IVTP and IUSB
@@ -174,9 +202,6 @@ func (s *webSession) request(ctx context.Context, method, path string, body io.R
 	if s.cookie != "" {
 		req.AddCookie(&http.Cookie{Name: "SessionCookie", Value: s.cookie})
 	}
-	// Closing an unread response can drain it asynchronously. Retire this
-	// connection after launch so a retry cannot reuse the rejected one.
-	req.Close = req.URL.Path == launchPath
 	if body != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -185,20 +210,6 @@ func (s *webSession) request(ctx context.Context, method, path string, body io.R
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusMethodNotAllowed && req.URL.Path == launchPath {
-		allow := resp.Header.Values("Allow")
-		if len(allow) == 0 {
-			return nil, errGetRefused
-		}
-		for _, line := range allow {
-			for verb := range strings.SplitSeq(line, ",") {
-				if strings.TrimSpace(verb) == http.MethodGet {
-					return nil, errGetRefused
-				}
-			}
-		}
-		return nil, errors.New("HTTP 405 Method Not Allowed: BMC excludes GET from Allow")
-	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}

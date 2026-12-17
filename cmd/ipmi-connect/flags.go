@@ -51,7 +51,6 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  %s 192.0.2.10                       # prompts for the root password\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s 192.0.2.10 -u admin --no-browser\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "  %s=... %s 192.0.2.20 --type supermicro\n", envPassword, os.Args[0])
-	fmt.Fprintf(os.Stderr, "  %s 192.0.2.40 --type ami -u admin --allow-insecure-channels\n", os.Args[0])
 }
 
 // parseArgs accepts single- and double-dash flags, with values either as the next
