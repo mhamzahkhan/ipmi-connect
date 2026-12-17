@@ -31,6 +31,9 @@ type Server struct {
 	State   bmc.SessionState
 	StateMu sync.RWMutex
 	Console bmc.Console // set once before Run; nil until the BMC is connected
+	// CachedPowerState is set before Run by backends that refresh power status themselves.
+	// Its PowerState method must not perform I/O.
+	CachedPowerState bmc.PowerReader
 	// After a power action the power state is re-read this often, for this long.
 	powerFollowEvery time.Duration
 	powerFollowFor   time.Duration

@@ -15,21 +15,28 @@ func FuzzDecode(f *testing.F) {
 			break
 		}
 		h := fr.header
-		f.Add(uint16(h.Width), uint16(h.Height), h.Mode420, h.LumaSelector, h.ChromaSelector, h.AdvanceSelector, false, fr.bitstream)
+		f.Add(uint16(h.Width), uint16(h.Height), h.Mode420, h.LumaSelector, h.ChromaSelector, h.AdvanceSelector, false, false, fr.bitstream)
 	}
-	f.Add(uint16(720), uint16(400), byte(1), byte(4), byte(7), byte(0), true, make([]byte, 64))
-	f.Add(uint16(17), uint16(9), byte(0), byte(15), byte(16), byte(255), false, []byte{0, 0, 0, 0xa0, 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4})
-	f.Add(uint16(800), uint16(608), byte(1), byte(3), byte(3), byte(3), false, []byte{0, 0, 0, 0x90, 0, 0, 0, 0})
-	f.Add(uint16(MaxWidth+1), uint16(8), byte(0), byte(0), byte(0), byte(0), false, make([]byte, 16))
+	f.Add(uint16(720), uint16(400), byte(1), byte(4), byte(7), byte(0), true, false, make([]byte, 64))
+	f.Add(uint16(17), uint16(9), byte(0), byte(15), byte(16), byte(255), false, false, []byte{0, 0, 0, 0xa0, 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4})
+	f.Add(uint16(800), uint16(608), byte(1), byte(3), byte(3), byte(3), false, false, []byte{0, 0, 0, 0x90, 0, 0, 0, 0})
+	f.Add(uint16(MaxWidth+1), uint16(8), byte(0), byte(0), byte(0), byte(0), false, false, make([]byte, 16))
+	// JPEG with a nonzero chroma AC and VQ with non-aligned geometry.
+	f.Add(uint16(8), uint16(8), byte(0), byte(0), byte(0), byte(0), false, false, []byte{0x7f, 0xfe, 0x8f, 0x02, 0, 0, 0x20, 0x81, 0, 0, 0, 0})
+	f.Add(uint16(13), uint16(9), byte(1), byte(0), byte(0), byte(0), false, true, []byte{0x01, 0x01, 0x21, 0x59, 0, 0, 0, 0x20, 0, 0, 0, 0})
 	// A fresh decoder per input, without rebuilding the Huffman tables (read-only once built)
 	// or allocating a new YUV buffer each time: inputs run one at a time within a process.
 	fresh, yuv := NewDecoder(), make([]byte, yuvBufferCapacity)
-	f.Fuzz(func(t *testing.T, w, h uint16, mode420, luma, chroma, advance byte, reference bool, data []byte) {
+	f.Fuzz(func(t *testing.T, w, h uint16, mode420, luma, chroma, advance byte, reference, chromaUsesLuma bool, data []byte) {
 		d := *fresh
 		clear(yuv)
 		d.yuv = yuv
 		d.ReferenceSemantics = reference
-		hdr := Header{Width: int(w), Height: int(h), Mode420: mode420, LumaSelector: luma, ChromaSelector: chroma, AdvanceSelector: advance}
+		hdr := Header{
+			Width: int(w), Height: int(h), Mode420: mode420,
+			LumaSelector: luma, ChromaSelector: chroma, AdvanceSelector: advance,
+			ChromaUsesLuma: chromaUsesLuma,
+		}
 		for pass := 0; pass < 2; pass++ {
 			err := d.Decode(hdr, data)
 			switch {

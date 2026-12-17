@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,5 +81,27 @@ func TestRepeatedPowerActionsShareOneFollower(t *testing.T) {
 	}
 	if srv.startFollowPower() {
 		t.Error("a second follower started instead of extending the first")
+	}
+}
+
+func TestStatusReadsCurrentPowerCache(t *testing.T) {
+	pc := &powerConsole{state: "OFF"}
+	srv, h := mediaServer(t, pc)
+	srv.State.PowerState = "ON"
+	srv.CachedPowerState = pc
+	if srv.startFollowPower() {
+		t.Fatal("started a follower for a backend that refreshes its own cache")
+	}
+	for _, want := range []string{"OFF", "UNKNOWN"} {
+		pc.state = want
+		rec := newRecorder()
+		h.ServeHTTP(rec, httptestRequest(srv, http.MethodGet, "/api/status", ""))
+		var got bmc.SessionState
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.PowerState != want {
+			t.Fatalf("status power state = %q, want %q", got.PowerState, want)
+		}
 	}
 }

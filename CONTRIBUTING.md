@@ -2,7 +2,7 @@
 
 Thanks for looking. Pull requests are very welcome, and you don't need to own my hardware to send one.
 
-The project only knows the two boards I have (a Dell PowerEdge C6220 II and a Supermicro X8DTL-6F). Every other board out there is somebody else's, so the most useful thing you can do is make ipmi-connect work on yours.
+See the [supported hardware table](README.md#supported-hardware) for tested boards and firmware. Reports from other systems help establish compatibility.
 
 ## What would help most
 
@@ -77,12 +77,14 @@ internal/
   bmc/                 Shared types, legacy TLS 1.0 HTTP client, password prompt
   dell/                Avocent client: web session, APCP channels, heartbeat, video, input, power
   supermicro/          ATEN client: CGI session, RFB handshake and input, power
+  ami/                 MegaRAC client: web session, IVTP console, input and power
   web/                 Local HTTP/WebSocket server, key macros, frame broadcast
     static/            Embedded browser UI
   aspeed/              ASPEED video decoder (Go port of Aspeed's MPL-2.0 reference)
   vmedia/              Virtual media manager: local image library, drives, transfer stats
   avmp/                Dell (Avocent AVMP) virtual media client
   atenvm/              Supermicro (ATEN Virtual Storage) virtual media client
+  iusb/                MegaRAC virtual media client
   diskimage/           FAT image creation (blank, or from a folder)
   textkeys/            Text to USB HID key presses (US layout)
 docs/                  Hardware notes, protocol specs, per-vendor deep dives

@@ -13,12 +13,12 @@ const (
 	pingTimeout  = 3 * time.Second
 )
 
-// webAddress returns host:port for the BMC's web server: the port given with --host, else 443.
-func webAddress(host string) string {
+// webAddress returns host:port for the BMC's web server, preserving an explicit port.
+func webAddress(host, defaultPort string) string {
 	if name, port, err := net.SplitHostPort(host); err == nil {
 		return net.JoinHostPort(name, port)
 	}
-	return net.JoinHostPort(bmc.HostName(host), "443")
+	return net.JoinHostPort(bmc.HostName(host), defaultPort)
 }
 
 // pingBMC times a TCP connect to addr: one SYN/SYN-ACK round trip. Nothing is sent, so the BMC
