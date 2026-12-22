@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"syscall"
@@ -162,6 +164,10 @@ func TestHTTPFallbackRequiresMegaRAC(t *testing.T) {
 }
 
 func TestHTTPSUnavailable(t *testing.T) {
+	readTimeout := &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+	probes := func(modern, legacy error) error {
+		return fmt.Errorf("TLS handshake: %w", errors.Join(modern, legacy))
+	}
 	for _, tt := range []struct {
 		name string
 		err  error
@@ -169,7 +175,14 @@ func TestHTTPSUnavailable(t *testing.T) {
 	}{
 		{"closed port", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, true},
 		{"dial timeout", &net.OpError{Op: "dial", Err: context.DeadlineExceeded}, true},
-		{"TLS read timeout", &net.OpError{Op: "read", Err: context.DeadlineExceeded}, false},
+		{"single TLS read timeout", readTimeout, false},
+		{"both probes time out reading", probes(readTimeout, readTimeout), true},
+		{"probe context and socket timeout", probes(context.DeadlineExceeded, readTimeout), true},
+		{"both probe contexts expire", probes(context.DeadlineExceeded, context.DeadlineExceeded), true},
+		{"TLS alert then timeout", probes(tls.AlertError(40), readTimeout), false},
+		{"timeout then TLS alert", probes(readTimeout, tls.AlertError(40)), false},
+		{"timeout then cancellation", probes(readTimeout, context.Canceled), false},
+		{"HTTP then TLS alert", probes(tls.RecordHeaderError{RecordHeader: [5]byte{'H', 'T', 'T', 'P', '/'}}, tls.AlertError(40)), false},
 		{"malformed TLS", tls.RecordHeaderError{}, false},
 		{"certificate changed", &trust.CertificateChangedError{}, false},
 		{"trust declined", errNotTrusted, false},
@@ -180,6 +193,22 @@ func TestHTTPSUnavailable(t *testing.T) {
 				t.Fatalf("HTTPS unavailable = %t, want %t", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLegacyDialFailureDoesNotHideTLSAlert(t *testing.T) {
+	host, _ := tlsBMC(t, true)
+	attempts := 0
+	dial := func(ctx context.Context) (net.Conn, error) {
+		attempts++
+		if attempts == 2 {
+			return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
+		}
+		return (&net.Dialer{}).DialContext(ctx, "tcp", host)
+	}
+	_, err := trust.ProbeWithFallback(t.Context(), dial, bmc.HostName(host), "https")
+	if !errors.Is(err, syscall.ECONNREFUSED) || httpsUnavailable(err) {
+		t.Fatalf("refused second connection must not allow HTTP after a TLS alert: %v", err)
 	}
 }
 

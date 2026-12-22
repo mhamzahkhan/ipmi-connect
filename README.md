@@ -24,7 +24,7 @@ The following systems have been tested. Compatibility may vary with board and fi
 
 | | Dell PowerEdge C6220 II | Dell PowerEdge R230 | Supermicro X8DTL-6F | Lenovo ThinkServer RD450X |
 | :--- | :--- | :--- | :--- | :--- |
-| BMC | ASPEED AST2300, Avocent firmware 2.62.5 | iDRAC8 firmware 2.86, Enterprise licence | Winbond WPCM450, ATEN firmware 3.13 | AMI MegaRAC firmware 2.36 |
+| BMC | ASPEED AST2300, Avocent firmware 2.62.5 | iDRAC8 firmware 2.86, Enterprise licence | Winbond WPCM450, ATEN firmware 3.13 | AMI MegaRAC firmware 2.36,2.43 |
 | KVM protocol | Avocent APCP, two TLS sockets on 7578 | Avocent APCP, two TLS sockets on 5900 | ATEN RFB 3.8 on 5900 | IVTP over TLS (default port 7582; custom port tested) |
 
 | Feature | Dell C6220 | Dell R230 (iDRAC8) | Supermicro | MegaRAC |

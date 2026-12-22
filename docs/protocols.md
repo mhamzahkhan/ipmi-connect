@@ -272,10 +272,13 @@ JNLP allocates a video session; its `-kvmtoken` authenticates IVTP and IUSB.
 | Virtual removable disk | 5127 | 5123 |
 
 The client probes HTTPS before sending credentials. With
-`--allow-insecure-channels`, a refused or timed-out TCP connection or a
-plaintext HTTP response to the TLS handshake allows a credential-free
-HTTP probe. Only a MegaRAC login page or session API response enables
-HTTP login. An explicit web port overrides either web default.
+`--allow-insecure-channels`, a refused or timed-out TCP connection allows
+a credential-free HTTP probe. Some MegaRAC HTTP ports accept TCP but
+ignore TLS. If TCP connects, both the modern and legacy TLS probes must
+time out or receive a plaintext HTTP response before the client tries HTTP.
+A TLS alert or certificate rejection stops the connection. Only a MegaRAC
+login page or session API response enables HTTP login. An explicit web
+port overrides either web default.
 
 The client uses valid
 `-kvmport`, `-cdport`, `-fdport` and `-hdport` values from the JNLP for
@@ -313,3 +316,9 @@ ASCQ on failure. The sense remains available to REQUEST SENSE. Offsets 0
 and 25 both carry the length of the appended data, zero on failure. WRITE
 data is taken from the end of the request and echoed in the reply with
 both data lengths zero. Transfers are limited to 128 KiB.
+
+On a Lenovo ThinkServer RD450X with MegaRAC 2.43, the host read back
+the CD, floppy and removable images with matching SHA-256 checksums.
+On all three drives, READ(10) one block past the end returned CHECK
+CONDITION with ILLEGAL REQUEST / logical block address out of range.
+This check used read-only images and did not exercise writes.

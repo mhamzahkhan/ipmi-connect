@@ -60,15 +60,27 @@ func selectTrustedVendor(ctx context.Context, opts options, policy *trust.Policy
 	return target, false, nil
 }
 
-// Only a closed or timed-out TCP port or an actual HTTP response to the
-// TLS hello indicates missing HTTPS. Certificate and TLS errors stay fatal.
+// ProbeWithFallback joins the modern and legacy handshake errors. Some
+// MegaRAC HTTP ports silently ignore both TLS hellos. A TLS alert from
+// either attempt must still prevent a downgrade.
 func httpsUnavailable(err error) bool {
-	var op *net.OpError
-	if errors.As(err, &op) && op.Op == "dial" {
-		return errors.Is(op, syscall.ECONNREFUSED) || op.Timeout()
+	var probes interface{ Unwrap() []error }
+	if errors.As(err, &probes) {
+		attempts := probes.Unwrap()
+		return len(attempts) == 2 && noHTTPSReply(attempts[0]) && noHTTPSReply(attempts[1])
 	}
-	var header tls.RecordHeaderError
-	return errors.As(err, &header) && string(header.RecordHeader[:]) == "HTTP/"
+	op, ok := errors.AsType[*net.OpError](err)
+	return ok && op.Op == "dial" && (errors.Is(op, syscall.ECONNREFUSED) || op.Timeout())
+}
+
+func noHTTPSReply(err error) bool {
+	if header, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return string(header.RecordHeader[:]) == "HTTP/"
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok {
+		return op.Op == "read" && op.Timeout()
+	}
+	return errors.Is(err, context.DeadlineExceeded)
 }
 
 func detectVendor(ctx context.Context, host string, tlsPolicy bmc.TLSPolicy, open func(string, int) bool) bmc.TargetType {
