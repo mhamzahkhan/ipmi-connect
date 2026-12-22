@@ -1,6 +1,6 @@
 # ipmi-connect
 
-A browser console for old Dell (Avocent, iDRAC7 and iDRAC8) and Supermicro (ATEN) server BMCs, so you never have to fight Java Web Start again. One Go binary: video, keyboard, mouse, power control and virtual media, all in a normal browser tab.
+A browser console for legacy Dell (Avocent, iDRAC7 and iDRAC8), Supermicro (ATEN) and compatible AMI MegaRAC (IVTP/IUSB) server BMCs. One Go binary brings video, keyboard, mouse, power control and virtual media to a browser tab on supported boards.
 
 ![The ipmi-connect console showing a Linux host with a virtual CD attached](docs/images/console.png)
 
@@ -18,24 +18,24 @@ ipmi-connect talks to the BMCs' own KVM and virtual media protocols directly and
 
 ## Supported hardware
 
-It has been tested on the three boards I own. Other BMCs running the same firmware families may work, but I can't promise anything.
+The following systems have been tested. Compatibility may vary with board and firmware version.
 
 **Got a different board?** I'd love a PR that makes it work, even partly. You test on your hardware, and I'll keep it working. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-| | Dell PowerEdge C6220 II | Dell PowerEdge R230 | Supermicro X8DTL-6F |
-| :--- | :--- | :--- | :--- |
-| BMC | ASPEED AST2300, Avocent firmware 2.62.5 | iDRAC8 firmware 2.86, Enterprise licence | Winbond WPCM450, ATEN firmware 3.13 |
-| KVM protocol | Avocent APCP, two TLS sockets on 7578 | Avocent APCP, two TLS sockets on 5900 | ATEN RFB 3.8 on 5900 |
+| | Dell PowerEdge C6220 II | Dell PowerEdge R230 | Supermicro X8DTL-6F | Lenovo ThinkServer RD450X |
+| :--- | :--- | :--- | :--- | :--- |
+| BMC | ASPEED AST2300, Avocent firmware 2.62.5 | iDRAC8 firmware 2.86, Enterprise licence | Winbond WPCM450, ATEN firmware 3.13 | AMI MegaRAC firmware 2.36,2.43 |
+| KVM protocol | Avocent APCP, two TLS sockets on 7578 | Avocent APCP, two TLS sockets on 5900 | ATEN RFB 3.8 on 5900 | IVTP over TLS (default port 7582; custom port tested) |
 
-| Feature | Dell C6220 | Dell R230 (iDRAC8) | Supermicro |
-| :--- | :--- | :--- | :--- |
-| Login / clean logout | Works | Works | Works |
-| Live video | Works (Go ASPEED decoder, verified frame-for-frame against Aspeed's reference) | Works (Go DVC decoder) | Works (Go Hermon decoder) |
-| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) |
-| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) |
-| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented |
-| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` |
-| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues |
+| Feature | Dell C6220 | Dell R230 (iDRAC8) | Supermicro | MegaRAC |
+| :--- | :--- | :--- | :--- | :--- |
+| Login / clean logout | Works | Works | Works | Works |
+| Live video | Works (Go ASPEED decoder, verified frame-for-frame against Aspeed's reference) | Works (Go DVC decoder) | Works (Go Hermon decoder) | Works (Go ASPEED decoder) |
+| Keyboard | Works (USB HID) | Works (USB HID) | Works (USB HID) | Works (USB HID) |
+| Mouse | Works | Works (absolute position and buttons verified in System Setup) | Works (absolute position and buttons verified on hardware) | Works (absolute position and buttons verified on hardware) |
+| Macros (Ctrl+Alt+Del, F-keys…) | Works | Implemented | Implemented | Works |
+| Power control | Works | Works (status and hard reset verified) | Status verified; commands over the KVM socket or `ipmi.cgi` | Works |
+| Virtual media | Works: ISO on CD/DVD (booted an installer), IMG on removable or floppy (read-write), Create Image, transfer graph, USB reset | ISO on CD verified (booted from it); needs the iDRAC's virtual media attach mode set to Attached or Auto-attach | Works: ISO on CD, IMG on removable or floppy (read-write), Create Image (blank or from a folder), all verified byte-exact on hardware; one drive at a time, see known issues | Works (first device slot of each type) |
 
 The console also has typed paste (send your clipboard as keystrokes), screenshots, scaling and fullscreen with keyboard lock.
 
@@ -64,7 +64,7 @@ ipmi-connect 192.0.2.30:6443 -u admin           # web UI on a non-default port; 
 
 Or build from a clone with `make build`, which writes `bin/ipmi-connect`.
 
-The console runs at `http://127.0.0.1:8080` (or the next free port). The vendor is detected automatically; force it with `--type dell|supermicro`. Credentials come from flags, then environment variables, then defaults:
+The console runs at `http://127.0.0.1:8080` (or an available port). Vendor detection starts with public web responses and falls back to known service ports. If the BMC is not recognized or is misidentified, use `--type dell|supermicro|ami`. Credentials come from flags, then environment variables, then defaults:
 
 | | Flag | Environment | Default |
 | :--- | :--- | :--- | :--- |
@@ -75,7 +75,7 @@ Prefer the environment variable or the prompt over `-p`, because flags are visib
 
 ### First run: trusting the BMC
 
-The first time you connect to a BMC, ipmi-connect shows its certificate (subject, issuer, validity and SHA-256 fingerprint) and asks whether to trust it, before any password is sent. These BMCs use self-signed certificates and only speak TLS 1.0, so the same question covers allowing obsolete TLS for that BMC. A yes is saved in `trust.json` under your config directory (`~/.config/ipmi-connect/` on Linux, `~/Library/Application Support/ipmi-connect/` on macOS) and later runs do not ask. If the certificate changes, ipmi-connect refuses to connect and prints the new fingerprint.
+The first time you connect to a BMC over HTTPS, ipmi-connect shows its certificate (subject, issuer, validity and SHA-256 fingerprint) and asks whether to trust it, before any password is sent. These BMCs use self-signed certificates and often require obsolete TLS, which the same question covers. A yes is saved in `trust.json` under your config directory (`~/.config/ipmi-connect/` on Linux, `~/Library/Application Support/ipmi-connect/` on macOS) and later runs do not ask. If the certificate changes, ipmi-connect refuses to connect and prints the new fingerprint.
 
 For unattended runs, where there is no terminal to answer on, pass the decision on the command line:
 
@@ -83,7 +83,7 @@ For unattended runs, where there is no terminal to answer on, pass the decision 
 ipmi-connect 192.0.2.10 --trust-fingerprint 3F:A2:...:9C --allow-legacy-tls   # the SHA-256 the first run printed
 ```
 
-`--trust-fingerprint` (repeatable) pins a certificate and saves it; for a web certificate that changed it replaces the old pin, so the old certificate is no longer trusted. `--allow-legacy-tls` allows obsolete TLS for that run only. `--allow-insecure-channels` accepts a Dell KVM port that offers no TLS: the BMC normally offers it, so ipmi-connect refuses a channel without it, because that is what someone in the network path removing TLS would look like.
+`--trust-fingerprint` (repeatable) pins a certificate and saves it; accepting a changed web certificate replaces the saved pins. `--allow-legacy-tls` allows obsolete TLS for that run only. KVM and virtual media can present their own certificates; verify their fingerprints before adding pins.
 
 Press Ctrl+C to exit. ipmi-connect logs out of the BMC first, because the Dell allows only **one** console session; an unclean exit locks you out until the BMC times the session out.
 
@@ -99,6 +99,8 @@ These BMCs predate modern TLS, so use ipmi-connect on a trusted management netwo
 
 - BMC certificates are pinned on first use (see [First run](#first-run-trusting-the-bmc)), so a different certificate later is refused. The first connection is only as safe as your check of the fingerprint. Many BMCs ship the same factory certificate: every Dell C6220 I've tested presents Avocent's, whose private key is in the firmware, so a pin on it proves less than a pin on a certificate generated per BMC. The TLS is still 1.0 with old ciphers.
 - Supermicro KVM and virtual media are not encrypted on most firmware. The screen and keystrokes travel in plain RFB unless the firmware's "KVM SSL" option is on, in which case the KVM session runs inside TLS (checked against the same pins); virtual media uses RC4 under a fixed key published in the vendor client. Your password is not sent on these channels: they use one-time tickets from the web session.
+- Dell KVM normally offers TLS. A missing TLS offer can mean someone on the network stripped it, so ipmi-connect refuses the channel by default. `--allow-insecure-channels` permits plaintext Dell KVM or MegaRAC KVM and virtual media when advertised. Plaintext MegaRAC channels expose the session token even if you log in over HTTPS.
+- MegaRAC always tries HTTPS first, including when Media Encryption is off. With `--allow-insecure-channels`, if HTTPS is unavailable and the HTTP interface identifies itself as MegaRAC, the client warns before logging in over HTTP. **This exposes the password and session tokens to anyone on the network path.** A certificate rejection, changed certificate or failed login never triggers a retry over HTTP.
 - The local console listens on 127.0.0.1 only. API and WebSocket requests need a per-run token, obtained through the one-time code in the launch link, and cross-site requests are refused.
 
 ## How it was built
@@ -109,7 +111,7 @@ I used two models and switched between them. I generally prefer Claude Opus 5.5 
 
 Gemini did the reverse engineering, using [REA](https://github.com/morluto/rea) to work out the protocols from the vendors' viewer applets and BMC firmware. Claude did the refining and optimising, and fixed the mistakes Gemini made.
 
-Everything was tested against my own hardware, and the protocol notes are in [docs/](docs/README.md). No vendor code is included; see [NOTICE](NOTICE).
+The hardware verification status is listed above, and the protocol notes are in [docs/](docs/README.md). No vendor code is included; see [NOTICE](NOTICE).
 
 ## Similar projects
 
@@ -144,6 +146,7 @@ PRs are welcome, and you don't need my hardware to send one. Support for other b
 ## Known issues
 
 - Supermicro: while the BMC's own web-UI media mount is active, it has one free virtual media slot, so a second drive is refused with "slots are full or busy".
+- MegaRAC: the client does not implement virtual media USB reset or separately encrypted video payloads. If the TLS media port refuses connections, check that **Media Encryption** is enabled on the BMC and start a new session.
 - `--port` is accepted for compatibility but ignored.
 
 ## Credits
@@ -157,6 +160,6 @@ PRs are welcome, and you don't need my hardware to send one. Support for other b
 
 ## License
 
-Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The ASPEED video decoder in `internal/aspeed/` is ported from Aspeed's reference implementation and stays under the Mozilla Public License 2.0; see [internal/aspeed/LICENSE](internal/aspeed/LICENSE).
+Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The ASPEED video decoder in `internal/aspeed/` and the derived [AMI video policies](internal/ami/video_policy.go) stay under the Mozilla Public License 2.0; see [internal/aspeed/LICENSE](internal/aspeed/LICENSE).
 
-ipmi-connect is an independent project, not affiliated with or endorsed by Dell, Vertiv (Avocent), ATEN, Supermicro or ASPEED. Their names are used only to describe compatibility; see [NOTICE](NOTICE) for the trademark details.
+ipmi-connect is an independent project, not affiliated with or endorsed by Dell, Vertiv (Avocent), ATEN, Supermicro, AMI or ASPEED. Their names are used only to describe compatibility; see [NOTICE](NOTICE) for the trademark details.

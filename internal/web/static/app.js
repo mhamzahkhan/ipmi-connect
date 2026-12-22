@@ -119,6 +119,9 @@ import { setupView } from '/view.js';
 
       serverTarget.textContent = data.host || '127.0.0.1';
       vendorBadge.textContent = (data.target_type || 'IPMI').toUpperCase();
+      const usbReset = document.getElementById('btnUsbReset');
+      usbReset.disabled = !!data.usb_reset_unavailable;
+      if (data.usb_reset_unavailable) usbReset.title = data.usb_reset_unavailable;
       // The server decodes the stream, so it reports the BMC's frame rate; the browser only sees
       // changes.
       statFPS.textContent = `FPS: ${data.fps || 0}`;
@@ -137,8 +140,8 @@ import { setupView } from '/view.js';
     }
   }
 
-  // Power state: a pill in the header. Only Power On (while on) and Shut Down (while off) are
-  // disabled: the reading can be up to 15 s old, so the hard actions always stay available.
+  // Power On is disabled while on; Shut Down is disabled while off.
+  // With normal polling the reading can be up to 15 s old, so hard actions stay available.
   function showPower(state) {
     const pill = document.getElementById('powerPill');
     const on = state === 'ON';
@@ -393,13 +396,13 @@ import { setupView } from '/view.js';
         });
         const res = await resp.json();
         if (!resp.ok || res.error) {
-          toast(`Power action failed: ${res.error || 'server error'}`, 'error', 6000);
+          toast(res.error || 'Power request failed', 'error', 6000);
         } else {
           toast(`${currentPowerTitle} sent`, 'success');
           followPower();
         }
       } catch (err) {
-        toast(`Power action failed: ${err.message}`, 'error', 6000);
+        toast(`Power request failed: ${err.message}`, 'error', 6000);
       }
     });
   }

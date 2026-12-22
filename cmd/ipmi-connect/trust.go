@@ -65,7 +65,7 @@ var errNotTrusted = errors.New("the BMC is not trusted; run in a terminal to be 
 // credential is sent. The first time, it shows the certificate and asks; a yes pins the
 // certificate and, if the BMC needs it, allows obsolete TLS for it from then on.
 func checkTrust(ctx context.Context, p *trust.Policy, host string, ask func(question string) bool) error {
-	addr, name := webAddress(host), bmc.HostName(host)
+	addr, name := webAddress(host, "443"), bmc.HostName(host)
 	dial := func(ctx context.Context) (net.Conn, error) {
 		d := net.Dialer{Timeout: trustDialTimeout}
 		return d.DialContext(ctx, "tcp", addr)

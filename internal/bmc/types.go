@@ -7,6 +7,7 @@ const (
 	TargetAuto       TargetType = "auto"
 	TargetDell       TargetType = "dell"
 	TargetSupermicro TargetType = "supermicro"
+	TargetAMI        TargetType = "ami"
 )
 
 // SessionState holds status and telemetry of an active BMC session
@@ -25,6 +26,8 @@ type SessionState struct {
 	PingMS       float64 `json:"ping_ms,omitempty"`
 	StatusText   string  `json:"status_text"`
 	VirtualMedia string  `json:"virtual_media"`
+	// Nonempty reasons describe unavailable client actions, not hardware capabilities.
+	USBResetUnavailable string `json:"usb_reset_unavailable,omitempty"`
 }
 
 // PowerAction represents a chassis power command

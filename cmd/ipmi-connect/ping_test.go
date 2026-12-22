@@ -7,16 +7,18 @@ import (
 )
 
 func TestWebAddress(t *testing.T) {
-	tests := []struct{ host, want string }{
-		{"192.0.2.10", "192.0.2.10:443"},
-		{"192.0.2.10:8443", "192.0.2.10:8443"},
-		{"2001:db8::1", "[2001:db8::1]:443"},
-		{"[2001:db8::1]:8443", "[2001:db8::1]:8443"},
-		{"bmc.example", "bmc.example:443"},
+	tests := []struct{ host, defaultPort, want string }{
+		{"192.0.2.10", "443", "192.0.2.10:443"},
+		{"192.0.2.10:8443", "443", "192.0.2.10:8443"},
+		{"2001:db8::1", "443", "[2001:db8::1]:443"},
+		{"[2001:db8::1]:8443", "443", "[2001:db8::1]:8443"},
+		{"bmc.example", "443", "bmc.example:443"},
+		{"bmc.example", "80", "bmc.example:80"},
+		{"[2001:db8::1]:8080", "80", "[2001:db8::1]:8080"},
 	}
 	for _, tt := range tests {
-		if got := webAddress(tt.host); got != tt.want {
-			t.Errorf("webAddress(%q) = %q, want %q", tt.host, got, tt.want)
+		if got := webAddress(tt.host, tt.defaultPort); got != tt.want {
+			t.Errorf("webAddress(%q, %q) = %q, want %q", tt.host, tt.defaultPort, got, tt.want)
 		}
 	}
 }

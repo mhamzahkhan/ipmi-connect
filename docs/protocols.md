@@ -256,3 +256,69 @@ All input messages are 18 bytes:
 - **Power:** `1a n` (0 off, 1 on, 2 reset, 3 soft off). Without a KVM session, use
   `POST /cgi/ipmi.cgi` with `POWER_INFO.XML=(1,N)` (IPMI chassis codes: 0 off, 1 on, 2 cycle,
   3 reset, 5 soft). `POWER_INFO.XML=(0,0)` returns `<POWER STATUS="ON"/>`.
+
+## 3. AMI IVTP and IUSB
+
+The web session logs in at `/rpc/WEBSES/create.asp`, requests `/Java/jviewer.jnlp`
+with `SessionCookie`, and logs out at `/rpc/WEBSES/logout.asp`. Requesting the
+JNLP allocates a video session; its `-kvmtoken` authenticates IVTP and IUSB.
+
+| Service | Default TLS port | Default plaintext port |
+| :--- | ---: | ---: |
+| Web session | 443 | 80 |
+| KVM | 7582 | 7578 |
+| Virtual CD/DVD | 5124 | 5120 |
+| Virtual floppy | 5126 | 5122 |
+| Virtual removable disk | 5127 | 5123 |
+
+The client probes HTTPS before sending credentials. With
+`--allow-insecure-channels`, a refused or timed-out TCP connection allows
+a credential-free HTTP probe. Some MegaRAC HTTP ports accept TCP but
+ignore TLS. If TCP connects, both the modern and legacy TLS probes must
+time out or receive a plaintext HTTP response before the client tries HTTP.
+A TLS alert or certificate rejection stops the connection. Only a MegaRAC
+login page or session API response enables HTTP login. An explicit web
+port overrides either web default.
+
+The client uses valid
+`-kvmport`, `-cdport`, `-fdport` and `-hdport` values from the JNLP for
+dedicated connections to the same BMC. Missing, invalid or repeated ports
+use the defaults. With `--allow-insecure-channels`, `-kvmsecure 0` and
+`-vmsecure 0` independently select plaintext for their respective service.
+Without that flag, ports advertised for plaintext are ignored in favour of
+the default TLS ports. The client maps one image per drive type at a time.
+
+IVTP messages start with a little-endian header: 16-bit opcode, 32-bit
+payload length and 16-bit status. After receiving acceptance (23), the client
+sends connection complete (58) and validate (18); after successful validation
+(19) it sends resume (6). Keepalive is opcode 57 and refresh is opcode 5.
+HID messages (1) wrap USB reports in IUSB. Video messages (25) start with a
+16-bit fragment index; bit 15 marks the final fragment. The assembled frame
+starts with an 86-byte header: destination dimensions at offsets 13 and 15,
+chroma mode at 55, and compressed size at 69.
+
+Power requests use empty IVTP payloads. Opcode 34 queries state; the reply's
+low status byte is 0 for off and 1 for on. Opcode 35 selects the action with
+status 0 (off), 1 (on), 2 (cycle), 3 (hard reset), or 5 (orderly shutdown).
+Opcode 36 reports the result, with status 0 for success. It does not report
+the new power state or identify the command. After a five-second timeout
+the result is unknown. Further power commands must wait for the late reply
+or a new connection so that one command's reply cannot confirm another.
+
+Each media drive opens its own IUSB socket. The client sends a type-5 header
+with authentication command `0xf2`; the BMC replies with `0xf1` and success
+status 1. IUSB headers are always 32 bytes, even when the acknowledgement
+leaves the header-length byte at offset 10 unset. The little-endian length
+at offset 12 counts only payload bytes. Replies echo the packet instance,
+sequence and 12-byte SCSI command at payload offset 9. Bytes 21–24 carry
+the result: all zeros for success, or 1 followed by the sense key, ASC and
+ASCQ on failure. The sense remains available to REQUEST SENSE. Offsets 0
+and 25 both carry the length of the appended data, zero on failure. WRITE
+data is taken from the end of the request and echoed in the reply with
+both data lengths zero. Transfers are limited to 128 KiB.
+
+On a Lenovo ThinkServer RD450X with MegaRAC 2.43, the host read back
+the CD, floppy and removable images with matching SHA-256 checksums.
+On all three drives, READ(10) one block past the end returned CHECK
+CONDITION with ILLEGAL REQUEST / logical block address out of range.
+This check used read-only images and did not exercise writes.
