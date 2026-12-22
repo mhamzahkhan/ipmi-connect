@@ -2,12 +2,16 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
+	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
@@ -26,16 +30,16 @@ func TestAutoDetectMegaRACWithCustomKVMPort(t *testing.T) {
 		_ = writer.Close()
 	}))
 	defer web.Close()
-	opts := parseArgs([]string{strings.TrimPrefix(web.URL, "https://")})
+	opts := parseArgs([]string{strings.TrimPrefix(web.URL, "https://"), "--allow-insecure-channels"})
 	policy, err := newTrustPolicy(trust.NewMemoryStore(), opts.Host, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := selectTrustedVendor(t.Context(), opts, policy, func(string) bool { return true }, func(_ string, port int) bool {
+	got, useHTTP, err := selectTrustedVendor(t.Context(), opts, policy, func(string) bool { return true }, func(_ string, port int) bool {
 		return port == 7578
 	})
-	if err != nil || got != bmc.TargetAMI {
-		t.Fatalf("vendor = %q, error = %v; want AMI", got, err)
+	if err != nil || got != bmc.TargetAMI || useHTTP {
+		t.Fatalf("vendor = %q, HTTP = %t, error = %v; want AMI over HTTPS", got, useHTTP, err)
 	}
 }
 
@@ -48,7 +52,8 @@ func TestSelectTrustedVendor(t *testing.T) {
 		wantVendor bmc.TargetType
 		wantEvents []string
 	}{
-		{"explicit AMI uses HTTP", []string{"--type", "AMI", "--allow-insecure-channels"}, 0, false, bmc.TargetAMI, nil},
+		{"explicit AMI prefers HTTPS", []string{"--type", "AMI", "--allow-insecure-channels"}, 0, true, bmc.TargetAMI, []string{"trust prompt"}},
+		{"plaintext media still requires HTTPS trust", []string{"--type", "ami", "--allow-insecure-channels"}, 0, false, "", []string{"trust prompt"}},
 		{"explicit AMI defaults to HTTPS", []string{"--type", "ami"}, 0, false, "", []string{"trust prompt"}},
 		{"auto AMI falls back to default port after trust", nil, 7582, true, bmc.TargetAMI, []string{"trust prompt", "AMI port"}},
 		{"explicit Dell requires trust", []string{"--type", "dell", "--allow-insecure-channels"}, 0, false, "", []string{"trust prompt"}},
@@ -73,7 +78,7 @@ func TestSelectTrustedVendor(t *testing.T) {
 				t.Fatal(err)
 			}
 			var events []string
-			got, err := selectTrustedVendor(t.Context(), opts, policy, func(string) bool {
+			got, useHTTP, err := selectTrustedVendor(t.Context(), opts, policy, func(string) bool {
 				events = append(events, "trust prompt")
 				return tt.accept
 			}, func(_ string, port int) bool {
@@ -84,6 +89,9 @@ func TestSelectTrustedVendor(t *testing.T) {
 				}
 				return port == tt.openPort
 			})
+			if useHTTP {
+				t.Fatal("selected HTTP despite an available HTTPS server")
+			}
 			if tt.wantVendor == "" {
 				if !errors.Is(err, errNotTrusted) {
 					t.Fatalf("expected trust rejection, got %v", err)
@@ -98,7 +106,7 @@ func TestSelectTrustedVendor(t *testing.T) {
 	}
 }
 
-func TestAutoDetectMegaRACOverHTTP(t *testing.T) {
+func TestMegaRACHTTPFallback(t *testing.T) {
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 			t.Errorf("unexpected HTTP probe: %s %s", r.Method, r.URL.Path)
@@ -110,16 +118,88 @@ func TestAutoDetectMegaRACOverHTTP(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer web.Close()
-	opts := parseArgs([]string{strings.TrimPrefix(web.URL, "http://"), "--allow-insecure-channels"})
-	got, err := selectTrustedVendor(t.Context(), opts, nil, func(string) bool {
-		t.Error("asked for HTTPS trust after identifying AMI over HTTP")
-		return false
-	}, func(string, int) bool {
-		t.Error("used port fallback after identifying AMI over HTTP")
+	for _, tt := range []struct {
+		name     string
+		args     []string
+		wantHTTP bool
+	}{
+		{"auto", []string{"--allow-insecure-channels"}, true},
+		{"explicit AMI", []string{"--type", "ami", "--allow-insecure-channels"}, true},
+		{"no permission", nil, false},
+		{"other vendor", []string{"--type", "dell", "--allow-insecure-channels"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := parseArgs(append([]string{web.Listener.Addr().String()}, tt.args...))
+			got, useHTTP, err := selectTrustedVendor(t.Context(), opts, nil, func(string) bool {
+				t.Error("asked for HTTPS trust on a plaintext server")
+				return false
+			}, func(string, int) bool {
+				t.Error("used port fallback on a plaintext server")
+				return false
+			})
+			if useHTTP != tt.wantHTTP {
+				t.Fatalf("HTTP = %t, want %t; error = %v", useHTTP, tt.wantHTTP, err)
+			}
+			if tt.wantHTTP {
+				if err != nil || got != bmc.TargetAMI {
+					t.Fatalf("vendor = %q, error = %v; want AMI over HTTP", got, err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted HTTP without permission for AMI")
+			}
+		})
+	}
+}
+
+func TestHTTPFallbackRequiresMegaRAC(t *testing.T) {
+	web := httptest.NewServer(http.NotFoundHandler())
+	defer web.Close()
+	opts := parseArgs([]string{web.Listener.Addr().String(), "--type", "ami", "--allow-insecure-channels"})
+	_, useHTTP, err := selectTrustedVendor(t.Context(), opts, nil, nil, nil)
+	if useHTTP || err == nil || !strings.Contains(err.Error(), "MegaRAC over HTTP") {
+		t.Fatalf("want both probe failures, got HTTP = %t, error = %v", useHTTP, err)
+	}
+}
+
+func TestHTTPSUnavailable(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"closed port", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, true},
+		{"dial timeout", &net.OpError{Op: "dial", Err: context.DeadlineExceeded}, true},
+		{"TLS read timeout", &net.OpError{Op: "read", Err: context.DeadlineExceeded}, false},
+		{"malformed TLS", tls.RecordHeaderError{}, false},
+		{"certificate changed", &trust.CertificateChangedError{}, false},
+		{"trust declined", errNotTrusted, false},
+		{"canceled", context.Canceled, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := httpsUnavailable(tt.err); got != tt.want {
+				t.Fatalf("HTTPS unavailable = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDetectC6220FromRedirect(t *testing.T) {
+	web := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			t.Errorf("unexpected probe: %s", r.URL.Path)
+		}
+		w.Header().Set("Server", "Appweb/3.2")
+		w.Header().Set("Location", "/login")
+		w.WriteHeader(http.StatusFound)
+		_, _ = io.WriteString(w, "<title>MegaRAC SP</title>") // ignore redirect bodies
+	}))
+	defer web.Close()
+	got := detectVendor(t.Context(), web.Listener.Addr().String(), bmc.UnverifiedTLS, func(string, int) bool {
+		t.Error("used port fallback despite Appweb header")
 		return false
 	})
-	if err != nil || got != bmc.TargetAMI {
-		t.Fatalf("vendor = %q, error = %v; want AMI", got, err)
+	if got != bmc.TargetDell {
+		t.Fatalf("vendor = %q, want Dell", got)
 	}
 }
 
@@ -141,7 +221,7 @@ func TestUnknownVendorDoesNotFollowRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = selectTrustedVendor(t.Context(), opts, policy, func(string) bool { return true }, func(string, int) bool { return false })
+	_, _, err = selectTrustedVendor(t.Context(), opts, policy, func(string) bool { return true }, func(string, int) bool { return false })
 	if err == nil || !strings.Contains(err.Error(), "--type") {
 		t.Fatalf("expected a manual vendor hint, got %v", err)
 	}

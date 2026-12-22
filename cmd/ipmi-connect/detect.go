@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mhamzahkhan/ipmi-connect/internal/ami"
@@ -27,36 +28,47 @@ const (
 	probePageLimit     = 32 << 10
 )
 
-// Only an explicit opt-in permits HTTP, and only a positive AMI web response
-// can select that transport before the HTTPS trust check.
-func selectTrustedVendor(ctx context.Context, opts options, policy *trust.Policy, ask func(string) bool, open func(string, int) bool) (bmc.TargetType, error) {
-	target := bmc.TargetType(strings.ToLower(opts.Type))
+// Choose the web transport before asking for credentials. A login attempt is never replayed over HTTP.
+func selectTrustedVendor(ctx context.Context, opts options, policy *trust.Policy, ask func(string) bool, open func(string, int) bool) (target bmc.TargetType, useHTTP bool, err error) {
+	target = bmc.TargetType(strings.ToLower(opts.Type))
 	auto := target == bmc.TargetAuto
 	if auto {
 		log.Printf("[Probe] Detecting BMC vendor for %s...", opts.Host)
-		if opts.AllowInsecureChannels && probeAMI(ctx, bmc.HTTPBaseURL(opts.Host)) {
-			target = bmc.TargetAMI
-		}
 	}
 
-	if target != bmc.TargetAMI || !opts.AllowInsecureChannels {
-		if err := checkTrust(ctx, policy, opts.Host, ask); err != nil {
-			return "", err
+	if err := checkTrust(ctx, policy, opts.Host, ask); err != nil {
+		allowHTTP := opts.AllowInsecureChannels && (auto || target == bmc.TargetAMI)
+		if !allowHTTP || ctx.Err() != nil || !httpsUnavailable(err) {
+			return "", false, err
 		}
+		if !probeAMI(ctx, bmc.HTTPBaseURL(opts.Host)) {
+			return "", false, fmt.Errorf("%w; could not identify MegaRAC over HTTP", err)
+		}
+		log.Printf("[Probe] HTTPS unavailable; using HTTP for MegaRAC. Credentials and session tokens will be sent in plaintext.")
+		return bmc.TargetAMI, true, nil
 	}
-	if target == bmc.TargetAuto {
+	if auto {
 		target = detectVendor(ctx, opts.Host, tlsPolicyFor(policy, opts.Host), open)
 		if target == bmc.TargetAuto {
 			if err := ctx.Err(); err != nil {
-				return "", err
+				return "", false, err
 			}
-			return "", errors.New("could not detect BMC vendor; specify --type dell|supermicro|ami")
+			return "", false, errors.New("could not detect BMC vendor; specify --type dell|supermicro|ami")
 		}
-	}
-	if auto {
 		log.Printf("[Probe] Target identified as: %s", strings.ToUpper(string(target)))
 	}
-	return target, nil
+	return target, false, nil
+}
+
+// Only a closed or timed-out TCP port or an actual HTTP response to the
+// TLS hello indicates missing HTTPS. Certificate and TLS errors stay fatal.
+func httpsUnavailable(err error) bool {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return errors.Is(op, syscall.ECONNREFUSED) || op.Timeout()
+	}
+	var header tls.RecordHeaderError
+	return errors.As(err, &header) && string(header.RecordHeader[:]) == "HTTP/"
 }
 
 func detectVendor(ctx context.Context, host string, tlsPolicy bmc.TLSPolicy, open func(string, int) bool) bmc.TargetType {
@@ -111,14 +123,16 @@ func probeGET(ctx context.Context, client *http.Client, url string, limit int64)
 		return "", ""
 	}
 	defer resp.Body.Close()
+	// The Dell C6220 identifies itself as Appweb on a redirect from /.
+	server = strings.ToLower(resp.Header.Get("Server"))
 	if resp.StatusCode != http.StatusOK {
-		return "", ""
+		return "", server
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
-		return "", ""
+		return "", server
 	}
-	return string(raw), strings.ToLower(resp.Header.Get("Server"))
+	return string(raw), server
 }
 
 func isMegaRACPage(body string) bool {

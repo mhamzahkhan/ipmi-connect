@@ -347,16 +347,20 @@ func TestPowerMissingReplyAndCancellation(t *testing.T) {
 				if tt.want == context.Canceled {
 					c.cancel()
 				}
-				if err := <-done; !errors.Is(err, tt.want) {
+				err := <-done
+				if !errors.Is(err, tt.want) {
 					t.Fatalf("command result = %v, want %v", err, tt.want)
 				}
 				if tt.want == context.DeadlineExceeded {
+					if !strings.Contains(err.Error(), "reconnect") {
+						t.Errorf("missing recovery advice after timeout: %v", err)
+					}
 					go func() { done <- c.PowerControl(bmc.PowerOff) }()
 					synctest.Wait()
 					select {
 					case err := <-done:
-						if err == nil {
-							t.Fatal("accepted another command while a reply was outstanding")
+						if err == nil || !strings.Contains(err.Error(), "reconnect") {
+							t.Fatalf("want reconnect advice while a reply is outstanding, got %v", err)
 						}
 					default:
 						t.Fatal("another command attempted a write while a reply was outstanding")

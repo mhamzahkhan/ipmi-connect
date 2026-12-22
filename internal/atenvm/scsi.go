@@ -43,6 +43,8 @@ type SCSITarget interface {
 	Execute(cdb []byte, dataLen uint32) (data []byte, ok bool)
 	// WriteData applies a host OUT transfer (WRITE(10)/(12)); it returns a CSW status.
 	WriteData(cdb []byte, data []byte) byte
+	// PeekSense reports a command failure without consuming the next REQUEST SENSE.
+	PeekSense() (key, asc, ascq byte)
 }
 
 // readRange decodes a READ(10)/(12) into the byte range to send, bounded by the host transfer

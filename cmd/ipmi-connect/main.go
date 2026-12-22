@@ -53,12 +53,12 @@ func main() {
 		stop()
 	}()
 
-	// Settle HTTPS trust before asking for credentials, unless AMI was opted into HTTP.
+	// Settle HTTPS trust and any permitted AMI fallback before asking for credentials.
 	policy, err := newTrustPolicy(openTrustStore(), opts.Host, opts)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	targetType, err := selectTrustedVendor(ctx, opts, policy, askOnTerminal(ctx), portOpen)
+	targetType, useHTTP, err := selectTrustedVendor(ctx, opts, policy, askOnTerminal(ctx), portOpen)
 	if err != nil {
 		if ctx.Err() != nil {
 			return // interrupted at the question; nothing to clean up yet
@@ -82,7 +82,7 @@ func main() {
 	})
 
 	webPort := "443"
-	if targetType == bmc.TargetAMI && opts.AllowInsecureChannels {
+	if useHTTP {
 		webPort = "80"
 	}
 	go reportPing(ctx, webAddress(opts.Host, webPort), server.SetPing)
@@ -94,7 +94,7 @@ func main() {
 	case bmc.TargetSupermicro:
 		logout = runSupermicro(ctx, server, opts.Host, user, password, tlsPolicy)
 	case bmc.TargetAMI:
-		logout, err = runAMI(ctx, server, opts, user, password, tlsPolicy)
+		logout, err = runAMI(ctx, server, opts, user, password, tlsPolicy, useHTTP)
 		if err != nil {
 			if ctx.Err() != nil {
 				return

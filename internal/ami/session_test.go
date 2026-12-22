@@ -11,6 +11,17 @@ import (
 	"github.com/mhamzahkhan/ipmi-connect/internal/bmc"
 )
 
+func TestHTTPRequiresInsecureChannels(t *testing.T) {
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("sent a plaintext request without permission")
+	}))
+	defer web.Close()
+	_, err := login(t.Context(), Options{Host: web.Listener.Addr().String(), UseHTTP: true})
+	if err == nil {
+		t.Fatal("accepted HTTP without permission")
+	}
+}
+
 func TestLaunchRefusal(t *testing.T) {
 	var launches, logouts int
 	var mu sync.Mutex

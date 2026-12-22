@@ -141,7 +141,7 @@ import { setupView } from '/view.js';
   }
 
   // Power On is disabled while on; Shut Down is disabled while off.
-  // Hard actions always stay available because the reading may lag the host.
+  // With normal polling the reading can be up to 15 s old, so hard actions stay available.
   function showPower(state) {
     const pill = document.getElementById('powerPill');
     const on = state === 'ON';

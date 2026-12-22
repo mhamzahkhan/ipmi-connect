@@ -8,8 +8,7 @@ import (
 )
 
 // command translates between the IUSB envelope and the shared SCSI/MMC
-// emulation. IUSB has no separate USB BOT status packet; sense is returned
-// by REQUEST SENSE and unsuccessful commands carry no data.
+// emulation. IUSB carries status and sense immediately after the 12-byte CDB.
 func command(req []byte, target atenvm.SCSITarget, blockSize uint32) (reply []byte, eject bool, err error) {
 	if len(req) > cdbOffset && req[cdbOffset] == opKill {
 		return nil, true, nil
@@ -17,7 +16,7 @@ func command(req []byte, target atenvm.SCSITarget, blockSize uint32) (reply []by
 	if len(req) < envelopeLen {
 		return nil, false, errors.New("truncated IUSB command envelope")
 	}
-	cdb := req[cdbOffset:responseLength]
+	cdb := req[cdbOffset:statusOffset]
 	transfer := binary.LittleEndian.Uint32(req)
 	op := cdb[0]
 	if transfer > maxTransfer {
@@ -25,6 +24,7 @@ func command(req []byte, target atenvm.SCSITarget, blockSize uint32) (reply []by
 	}
 	envelope := req
 	var data []byte
+	ok := true
 	switch op {
 	case atenvm.CmdRead10, atenvm.CmdRead12, atenvm.CmdWrite10, atenvm.CmdWrite12:
 		blocks := uint32(binary.BigEndian.Uint16(cdb[7:]))
@@ -41,10 +41,10 @@ func command(req []byte, target atenvm.SCSITarget, blockSize uint32) (reply []by
 			if int(n) > len(req)-envelopeLen {
 				return nil, false, errors.New("truncated IUSB write data")
 			}
-			target.WriteData(cdb, req[len(req)-int(n):])
+			ok = target.WriteData(cdb, req[len(req)-int(n):]) == atenvm.CSWStatusGood
 		} else {
 			// The CDB is authoritative for block transfers in the working protocol.
-			data, _ = target.Execute(cdb, uint32(n))
+			data, ok = target.Execute(cdb, uint32(n))
 		}
 	case atenvm.CmdStartStopUnit:
 		eject = cdb[4]&3 == 2 // LoEj set and Start clear
@@ -59,14 +59,21 @@ func command(req []byte, target atenvm.SCSITarget, blockSize uint32) (reply []by
 			if transfer == 0 {
 				transfer = maxTransfer
 			}
-			data, _ = target.Execute(cdb, transfer)
+			data, ok = target.Execute(cdb, transfer)
 		}
+	}
+	var status [4]byte
+	if !ok {
+		data = nil
+		status[0] = 1
+		status[1], status[2], status[3] = target.PeekSense()
 	}
 	if len(envelope)+len(data) > maxPayload {
 		return nil, false, errors.New("IUSB response exceeds size limit")
 	}
 	reply = make([]byte, len(envelope), len(envelope)+len(data))
 	copy(reply, envelope)
+	copy(reply[statusOffset:responseLength], status[:])
 	binary.LittleEndian.PutUint32(reply, uint32(len(data)))
 	binary.LittleEndian.PutUint32(reply[responseLength:], uint32(len(data)))
 	return append(reply, data...), eject, nil

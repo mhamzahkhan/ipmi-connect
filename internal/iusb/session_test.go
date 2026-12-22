@@ -169,7 +169,7 @@ func TestMediaTransports(t *testing.T) {
 				req := scsiRequest(0x28, 1, 1, uint32(block))
 				drivePeer := <-fakePeer
 				resp := mediaExchange(t, drivePeer, req)
-				if len(resp) != 29+block || !bytes.Equal(resp[29:], want) {
+				if len(resp) != 29+block || [4]byte(resp[21:25]) != [4]byte{} || !bytes.Equal(resp[29:], want) {
 					t.Fatalf("wrong READ(10) data for block 1, response length %d", len(resp))
 				}
 				if got := s.Drives(); len(got) != 1 || got[0].Disk != disk || got[0].BytesRead != int64(block) ||
@@ -211,15 +211,18 @@ func TestMediaWritesAndEject(t *testing.T) {
 				want := bytes.Clone(write)
 				clear(want[:4])
 				clear(want[25:29])
+				if readOnly {
+					copy(want[21:25], []byte{1, 7, 0x27, 0}) // DATA PROTECT / write protected
+				}
 				if got := mediaExchange(t, peer, write); !bytes.Equal(got, want) {
-					t.Fatalf("WRITE opcode %#x: reply length %d (want %d), full request must be echoed with zero data-in", op, len(got), len(want))
+					t.Fatalf("WRITE opcode %#x: reply length %d, status %x; want length %d, status %x", op, len(got), got[21:25], len(want), want[21:25])
 				}
 			}
 			if readOnly {
 				sense := scsiRequest(0x03, 0, 0, 18)
 				sense[13] = 18
 				resp := mediaExchange(t, peer, sense)
-				if len(resp) != 47 || resp[31]&15 != 7 || resp[41] != 0x27 {
+				if len(resp) != 47 || [4]byte(resp[21:25]) != [4]byte{} || resp[31]&15 != 7 || resp[41] != 0x27 {
 					t.Fatalf("write protection sense not returned: %x", resp)
 				}
 			}
@@ -244,6 +247,29 @@ func TestMediaWritesAndEject(t *testing.T) {
 			}
 			if len(s.Drives()) != 0 {
 				t.Fatal("drive still present after guest eject")
+			}
+		})
+	}
+}
+
+func TestMediaCommandStatus(t *testing.T) {
+	_, peer, _ := mapPlain(t, false)
+	for _, tt := range []struct {
+		name string
+		req  []byte
+		want [4]byte
+	}{
+		{"read past end", scsiRequest(0x28, 8, 1, 512), [4]byte{1, 5, 0x21, 0}},
+		{"write past end", append(scsiRequest(0x2a, 8, 1, 512), make([]byte, 512)...), [4]byte{1, 5, 0x21, 0}},
+		{"unsupported opcode", scsiRequest(0x7f, 0, 0, 0), [4]byte{1, 5, 0x20, 0}},
+		{"ready clears reply status", scsiRequest(0, 0, 0, 0), [4]byte{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Status belongs to the target, even if the request contains stale bytes.
+			copy(tt.req[21:25], []byte{0xff, 0xff, 0xff, 0xff})
+			got := mediaExchange(t, peer, tt.req)
+			if len(got) != len(tt.req) || [4]byte(got[21:25]) != tt.want {
+				t.Fatalf("reply length %d, status %x; want length %d, status %x", len(got), got[21:25], len(tt.req), tt.want)
 			}
 		})
 	}
@@ -427,7 +453,7 @@ func mediaExchange(t *testing.T, peer net.Conn, req []byte) []byte {
 		wantDataIn = 0
 	}
 	if binary.LittleEndian.Uint32(body[25:]) != wantDataIn || binary.LittleEndian.Uint32(body) != wantDataIn ||
-		!bytes.Equal(body[4:25], req[4:25]) {
+		!bytes.Equal(body[4:21], req[4:21]) {
 		t.Fatal("IUSB response did not echo the envelope or set the response length")
 	}
 	return body

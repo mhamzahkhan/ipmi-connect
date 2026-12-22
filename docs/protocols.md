@@ -271,7 +271,13 @@ JNLP allocates a video session; its `-kvmtoken` authenticates IVTP and IUSB.
 | Virtual floppy | 5126 | 5122 |
 | Virtual removable disk | 5127 | 5123 |
 
-An explicit web port overrides either web default. The client uses valid
+The client probes HTTPS before sending credentials. With
+`--allow-insecure-channels`, a refused or timed-out TCP connection or a
+plaintext HTTP response to the TLS handshake allows a credential-free
+HTTP probe. Only a MegaRAC login page or session API response enables
+HTTP login. An explicit web port overrides either web default.
+
+The client uses valid
 `-kvmport`, `-cdport`, `-fdport` and `-hdport` values from the JNLP for
 dedicated connections to the same BMC. Missing, invalid or repeated ports
 use the defaults. With `--allow-insecure-channels`, `-kvmsecure 0` and
@@ -292,14 +298,18 @@ Power requests use empty IVTP payloads. Opcode 34 queries state; the reply's
 low status byte is 0 for off and 1 for on. Opcode 35 selects the action with
 status 0 (off), 1 (on), 2 (cycle), 3 (hard reset), or 5 (orderly shutdown).
 Opcode 36 reports the result, with status 0 for success. It does not report
-the new power state or identify the command.
+the new power state or identify the command. After a five-second timeout
+the result is unknown. Further power commands must wait for the late reply
+or a new connection so that one command's reply cannot confirm another.
 
 Each media drive opens its own IUSB socket. The client sends a type-5 header
 with authentication command `0xf2`; the BMC replies with `0xf1` and success
 status 1. IUSB headers are always 32 bytes, even when the acknowledgement
 leaves the header-length byte at offset 10 unset. The little-endian length
-at offset 12 counts only payload bytes. The SCSI command starts at payload
-offset 9. Replies echo the command envelope and packet instance and
-sequence. Payload offsets 0 and 25 both carry the length of the appended
-data. WRITE data is taken from the end of the request and echoed in the
-reply with both data lengths zero. Transfers are limited to 128 KiB.
+at offset 12 counts only payload bytes. Replies echo the packet instance,
+sequence and 12-byte SCSI command at payload offset 9. Bytes 21–24 carry
+the result: all zeros for success, or 1 followed by the sense key, ASC and
+ASCQ on failure. The sense remains available to REQUEST SENSE. Offsets 0
+and 25 both carry the length of the appended data, zero on failure. WRITE
+data is taken from the end of the request and echoed in the reply with
+both data lengths zero. Transfers are limited to 128 KiB.

@@ -45,7 +45,7 @@ func (c *Client) PowerControl(action bmc.PowerAction) error {
 	// to complete a different action.
 	if c.powerReply != nil {
 		c.powerMu.Unlock()
-		return errors.New("AMI is still awaiting a reply to the previous power command")
+		return errors.New("AMI is still awaiting the previous power reply; wait for it or reconnect before sending another command")
 	}
 	c.powerReply = reply
 	c.powerMu.Unlock()
@@ -70,6 +70,9 @@ func (c *Client) PowerControl(action bmc.PowerAction) error {
 		}
 		return nil
 	case <-wait.Done():
+		if wait.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("AMI power %s sent; result unknown (%w). Check the host state and reconnect if the BMC does not reply", action, wait.Err())
+		}
 		return fmt.Errorf("AMI power %s sent; BMC result unknown: %w", action, wait.Err())
 	}
 }

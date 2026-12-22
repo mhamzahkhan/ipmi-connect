@@ -82,7 +82,7 @@ func TestISOReadBounds(t *testing.T) {
 	if _, st := exec(tgt, SectorSizeCD, CmdRead10, 0, 0, 0, 0, byte(sectors), 0, 0, 1); st != CSWStatusCommandFail {
 		t.Error("read past end returned success")
 	}
-	if sk, asc := tgt.(*scsiTarget).sense.peek(); sk != senseIllegalRequest || asc != ascLBAOutOfRange {
+	if sk, asc, _ := tgt.PeekSense(); sk != senseIllegalRequest || asc != ascLBAOutOfRange {
 		t.Errorf("sense %d/%02x, want illegal-request/LBA-out-of-range", sk, asc)
 	}
 
@@ -195,7 +195,7 @@ func TestUnsupportedOpcodeSetsSense(t *testing.T) {
 	if _, ok := tgt.Execute(cdb16(0xFC), 0); ok {
 		t.Error("unknown opcode 0xFC accepted")
 	}
-	if sk, asc := tgt.(*scsiTarget).sense.peek(); sk != senseIllegalRequest || asc != ascInvalidCommand {
+	if sk, asc, _ := tgt.PeekSense(); sk != senseIllegalRequest || asc != ascInvalidCommand {
 		t.Errorf("sense %d/%02x, want illegal-request/invalid-command", sk, asc)
 	}
 	// REQUEST SENSE then reports it.
@@ -253,7 +253,7 @@ func TestDiskWriteBoundsAndProtect(t *testing.T) {
 	if st := ro.WriteData(cdb16(CmdWrite10, 0, 0, 0, 0, 0, 0, 0, 1), payload); st != CSWStatusCommandFail {
 		t.Error("read-only target accepted a write")
 	}
-	if sk, asc := ro.(*scsiTarget).sense.peek(); sk != senseDataProtect || asc != ascWriteProtected {
+	if sk, asc, _ := ro.PeekSense(); sk != senseDataProtect || asc != ascWriteProtected {
 		t.Errorf("sense %d/%02x, want data-protect/write-protected", sk, asc)
 	}
 }

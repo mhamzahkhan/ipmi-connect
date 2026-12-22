@@ -44,7 +44,7 @@ type webSession struct {
 func login(ctx context.Context, o Options) (*webSession, error) {
 	var config *tls.Config
 	origin := bmc.BaseURL(o.Host)
-	if o.AllowInsecureChannels {
+	if o.UseHTTP && o.AllowInsecureChannels {
 		origin = bmc.HTTPBaseURL(o.Host)
 	} else if o.TLS != nil {
 		config = o.TLS("https")

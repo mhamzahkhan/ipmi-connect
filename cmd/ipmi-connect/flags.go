@@ -21,7 +21,7 @@ type options struct {
 	TrustFingerprints []string
 	// AllowLegacyTLS permits TLS 1.0/1.1 and old ciphers for this run (--allow-legacy-tls).
 	AllowLegacyTLS bool
-	// AllowInsecureChannels uses HTTP for AMI web sessions and permits eligible plaintext channels.
+	// AllowInsecureChannels permits advertised plaintext channels and AMI's HTTP fallback.
 	AllowInsecureChannels bool
 	// PortIgnored records a --port flag: accepted for compatibility with older launchers, but
 	// BMC ports come from the protocol.
@@ -43,8 +43,8 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  --trust-fingerprint <sha256>  Trust a BMC certificate with this fingerprint and\n")
 	fmt.Fprintf(os.Stderr, "                            remember it (for unattended runs; repeatable)\n")
 	fmt.Fprintf(os.Stderr, "  --allow-legacy-tls        Allow TLS 1.0/1.1 and old ciphers for this run\n")
-	fmt.Fprintf(os.Stderr, "  --allow-insecure-channels Use HTTP for AMI web sessions (sends credentials in plaintext).\n")
-	fmt.Fprintf(os.Stderr, "                            Also permit plaintext Dell KVM or AMI KVM/media when advertised.\n")
+	fmt.Fprintf(os.Stderr, "  --allow-insecure-channels Permit plaintext Dell KVM or AMI KVM/media when advertised.\n")
+	fmt.Fprintf(os.Stderr, "                            Allow AMI HTTP login if HTTPS is unavailable (plaintext credentials).\n")
 	fmt.Fprintf(os.Stderr, "  -v, --version             Show version and exit\n")
 	fmt.Fprintf(os.Stderr, "  -h, --help                Show this help message\n\n")
 	fmt.Fprintf(os.Stderr, "Examples:\n")

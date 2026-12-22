@@ -27,8 +27,11 @@ const (
 type Options struct {
 	Host, User, Password string
 	TLS                  bmc.TLSPolicy
-	// AllowInsecureChannels uses HTTP for the web session and permits
-	// plaintext KVM and media only when indicated by the launch document.
+	// UseHTTP selects the web fallback after the HTTPS probe failed.
+	// It requires AllowInsecureChannels and sends credentials in plaintext.
+	UseHTTP bool
+	// AllowInsecureChannels permits plaintext KVM and media only when
+	// indicated by the launch document.
 	AllowInsecureChannels bool
 	dial                  func(context.Context, string, string) (net.Conn, error)
 }

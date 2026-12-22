@@ -17,10 +17,11 @@ type amiConsole struct {
 	*vmedia.Manager
 }
 
-func runAMI(ctx context.Context, srv *web.Server, opts options, user, password string, tlsPolicy bmc.TLSPolicy) (func(), error) {
+func runAMI(ctx context.Context, srv *web.Server, opts options, user, password string, tlsPolicy bmc.TLSPolicy, useHTTP bool) (func(), error) {
 	life, cancel := context.WithCancel(ctx)
 	client, err := ami.Dial(life, ami.Options{
-		Host: opts.Host, User: user, Password: password, TLS: tlsPolicy, AllowInsecureChannels: opts.AllowInsecureChannels,
+		Host: opts.Host, User: user, Password: password, TLS: tlsPolicy,
+		UseHTTP: useHTTP, AllowInsecureChannels: opts.AllowInsecureChannels,
 	})
 	if err != nil {
 		cancel()

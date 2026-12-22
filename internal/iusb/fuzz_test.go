@@ -25,7 +25,8 @@ func FuzzPacket(f *testing.F) {
 
 func FuzzCommand(f *testing.F) {
 	f.Add(scsiRequest(0x28, 0, 1, 512), false)
-	f.Add(append(scsiRequest(0x2a, 0, 1, 512), make([]byte, 512)...), true)
+	f.Add(append(scsiRequest(0x2a, 0, 1, 2048), make([]byte, 2048)...), true)
+	f.Add(scsiRequest(0x28, 8, 1, 512), false)
 	f.Add(scsiRequest(0xa8, 0, 65535, 0), false)
 	f.Fuzz(func(t *testing.T, data []byte, cd bool) {
 		kind := vmedia.TargetRemovable
@@ -40,6 +41,9 @@ func FuzzCommand(f *testing.F) {
 		reply, _, err := command(data, atenvm.NewTarget(d), d.BlockSize)
 		if err == nil && reply != nil && (len(reply) < envelopeLen || len(reply) > maxPayload) {
 			t.Fatalf("invalid response length %d", len(reply))
+		}
+		if reply != nil && reply[21] != 0 && (reply[21] != 1 || reply[22] == 0 || binary.LittleEndian.Uint32(reply[25:]) != 0) {
+			t.Fatalf("invalid failure status or data length: %x", reply[21:29])
 		}
 		if cd && *image != (memoryImage{}) {
 			t.Fatal("a command changed read-only media")

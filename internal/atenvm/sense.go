@@ -35,9 +35,8 @@ func (s *senseState) set(key, asc, ascq byte) {
 	s.key, s.asc, s.ascq = key, asc, ascq
 }
 
-// peek returns the current sense key and ASC without clearing them (for tests).
-func (s *senseState) peek() (byte, byte) {
-	return s.key, s.asc
+func (t *scsiTarget) PeekSense() (key, asc, ascq byte) {
+	return t.sense.key, t.sense.asc, t.sense.ascq
 }
 
 // take returns the 18-byte fixed-format sense data and clears the pending sense.

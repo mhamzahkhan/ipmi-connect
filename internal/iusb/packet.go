@@ -15,6 +15,7 @@ const (
 	maxPayload  = maxTransfer + 4096
 
 	cdbOffset      = 9
+	statusOffset   = 21
 	responseLength = 25
 	authStatus     = 30
 	authToken      = 31

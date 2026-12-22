@@ -95,7 +95,8 @@ func TestWebCertificateRejectedBeforeLogin(t *testing.T) {
 	web, _ := testWeb(t, false, false)
 	host, _ := url.Parse(web.URL)
 	_, err := Dial(t.Context(), Options{Host: host.Host, User: "test-user", Password: "test-only",
-		TLS: func(string) *tls.Config { return &tls.Config{RootCAs: x509.NewCertPool()} },
+		AllowInsecureChannels: true,
+		TLS:                   func(string) *tls.Config { return &tls.Config{RootCAs: x509.NewCertPool()} },
 		dial: func(context.Context, string, string) (net.Conn, error) {
 			t.Error("KVM dialed without authenticated HTTPS")
 			return nil, errors.New("unexpected dial")
@@ -115,6 +116,7 @@ func TestKVMTransports(t *testing.T) {
 	for _, tt := range []struct {
 		name                              string
 		hints                             []string
+		httpWeb                           bool
 		allow, deny, plainKVM, plainMedia bool
 		port                              string
 		mediaPorts                        iusb.Ports
@@ -123,6 +125,10 @@ func TestKVMTransports(t *testing.T) {
 			port: "8582", mediaPorts: iusb.Ports{CD: 6124, Floppy: 6126, Removable: 6127}},
 		{name: "TLS plaintext", hints: []string{"-kvmsecure", "1", "-vmsecure", "0", "-cdport", "6120"},
 			allow: true, plainMedia: true, port: "7582", mediaPorts: iusb.Ports{CD: 6120}},
+		{name: "HTTP fallback keeps advertised TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "1", "-cdport", "6124"},
+			httpWeb: true, allow: true, port: "7582", mediaPorts: iusb.Ports{CD: 6124}},
+		{name: "HTTP and plaintext channels", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"},
+			httpWeb: true, allow: true, plainKVM: true, plainMedia: true, port: "7578"},
 		{name: "plaintext TLS", hints: []string{"-kvmsecure", "0", "-vmsecure", "1", "-kvmport", "8578"}, allow: true, plainKVM: true, port: "8578"},
 		{name: "plaintext plaintext", hints: []string{"-kvmsecure", "0", "-vmsecure", "0"}, allow: true, plainKVM: true, plainMedia: true, port: "7578"},
 		{name: "plaintext permission required", hints: []string{"-kvmsecure", "0", "-vmsecure", "0", "-kvmport", "8578", "-cdport", "6120"}, plainMedia: true, port: "7582"},
@@ -134,7 +140,7 @@ func TestKVMTransports(t *testing.T) {
 		{name: "untrusted TLS", hints: []string{"-kvmsecure", "1", "-vmsecure", "0"}, allow: true, deny: true, port: "7582"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			web, logout := testWeb(t, tt.allow, false, tt.hints...)
+			web, logout := testWeb(t, tt.httpWeb, false, tt.hints...)
 			host, _ := url.Parse(web.URL)
 			server, client := net.Pipe()
 			t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
@@ -156,7 +162,8 @@ func TestKVMTransports(t *testing.T) {
 			defer cancel()
 			var endpoints []string
 			calls := 0
-			c, err := Dial(ctx, Options{Host: host.Host, User: "test-user", Password: "test-only", AllowInsecureChannels: tt.allow,
+			c, err := Dial(ctx, Options{Host: host.Host, User: "test-user", Password: "test-only",
+				UseHTTP: tt.httpWeb, AllowInsecureChannels: tt.allow,
 				TLS: func(endpoint string) *tls.Config {
 					endpoints = append(endpoints, endpoint)
 					if endpoint == "kvm" && tt.deny {
@@ -172,7 +179,7 @@ func TestKVMTransports(t *testing.T) {
 					return client, nil
 				}})
 			var wantEndpoints []string
-			if !tt.allow {
+			if !tt.httpWeb {
 				wantEndpoints = append(wantEndpoints, "https")
 			}
 			if !tt.plainKVM {
