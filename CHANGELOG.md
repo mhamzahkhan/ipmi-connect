@@ -1,3 +1,9 @@
+## [0.5.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.4.0...v0.5.0) (2026-12-22)
+
+### Features
+
+* add AMI MegaRAC KVM and virtual media support ([#25](https://github.com/mhamzahkhan/ipmi-connect/issues/25)) ([f297bb2](https://github.com/mhamzahkhan/ipmi-connect/commit/f297bb2d931c85ae500e3848b92e65bf6691d6c7))
+
 ## [0.4.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.3.1...v0.4.0) (2026-12-15)
 
 ### Features
