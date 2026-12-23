@@ -44,6 +44,9 @@
             "path": "dist/*.tar.gz"
           },
           {
+            "path": "dist/*.zip"
+          },
+          {
             "path": "dist/sha256sums.txt",
             "label": "SHA256 Checksums"
           }
