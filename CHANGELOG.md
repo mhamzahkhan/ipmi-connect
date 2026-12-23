@@ -1,3 +1,9 @@
+## [0.6.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+### Features
+
+* **release:** publish Windows amd64 and arm64 binaries ([#26](https://github.com/mhamzahkhan/ipmi-connect/issues/26)) ([f7c293a](https://github.com/mhamzahkhan/ipmi-connect/commit/f7c293a65cab677eed42d13b979673abe9db60c5))
+
 ## [0.5.0](https://github.com/mhamzahkhan/ipmi-connect/compare/v0.4.0...v0.5.0) (2026-12-22)
 
 ### Features
