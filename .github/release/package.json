@@ -3,11 +3,11 @@
   "private": true,
   "description": "Pinned semantic-release tooling for the Release workflow; npm ci installs package-lock.json.",
   "devDependencies": {
-    "@semantic-release/changelog": "6.0.3",
-    "@semantic-release/exec": "6.0.3",
-    "@semantic-release/git": "10.0.1",
-    "@semantic-release/github": "11.0.6",
+    "@semantic-release/changelog": "8.0.0",
+    "@semantic-release/exec": "8.0.1",
+    "@semantic-release/git": "12.0.0",
+    "@semantic-release/github": "13.0.2",
     "conventional-changelog-conventionalcommits": "10.4.3",
-    "semantic-release": "24.2.9"
+    "semantic-release": "26.0.3"
   }
 }
